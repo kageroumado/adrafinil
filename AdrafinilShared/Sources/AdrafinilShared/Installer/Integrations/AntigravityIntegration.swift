@@ -1,7 +1,8 @@
 import Foundation
 
 /// Antigravity (Antigravity CLI `agy`, App, and IDE): `~/.gemini/config/hooks.json`,
-/// `PreInvocation` → acquire, `Stop` → release (verified against Antigravity CLI 1.5.14).
+/// `PreInvocation` → acquire (`--ttl 14400`), `Stop` → release (verified against Antigravity
+/// CLI 1.5.14 and Antigravity App 2.36.0).
 ///
 /// Antigravity's `hooks.json` maps top-level **hook names** to their event definitions, with flat
 /// handler arrays for lifecycle events (no `hooks` wrapper or `matcher`, unlike `PreToolUse`/
@@ -10,7 +11,7 @@ import Foundation
 /// ```json
 /// {
 ///   "adrafinil": {
-///     "PreInvocation": [ { "type": "command", "command": "…/adrafinil acquire --tool antigravity" } ],
+///     "PreInvocation": [ { "type": "command", "command": "…/adrafinil acquire --tool antigravity --ttl 14400" } ],
 ///     "Stop":          [ { "type": "command", "command": "…/adrafinil release --tool antigravity" } ]
 ///   }
 /// }
@@ -21,16 +22,25 @@ import Foundation
 /// only that key, leaving sibling named hooks untouched.
 ///
 /// **Activity-scoped, not session-scoped** (like Claude Code, Codex, Cursor, and Devin):
-/// `PreInvocation` fires before each model call (idempotent re-acquire refreshes `lastActivityAt`),
-/// and `Stop` fires once the execution loop finishes — including after background tool commands
-/// complete in `-p` mode (verified). There is no `UserPromptSubmit` or `SessionEnd` event. Every
-/// hook payload uses protojson camelCase and carries `conversationId` on stdin (read by
-/// `HookPayload.sessionID(in:)`), so the commands pass no positional session key. Empty stdout
-/// with exit 0 is accepted cleanly on both `PreInvocation` and `Stop`.
+/// `PreInvocation` fires before each model call (idempotent re-acquire refreshes `lastActivityAt`
+/// and the TTL), and `Stop` fires when the execution loop yields. When a turn backgrounds a
+/// non-daemon command (`IsDaemon: false`) and yields to await completion, `Stop` carries
+/// `fullyIdle: false`; `ReleaseCommand` keeps the hold across that wait and releases on the
+/// follow-up `Stop` (`fullyIdle: true`) once the task finishes (verified on CLI 1.5.14; daemons
+/// with `IsDaemon: true` still report `fullyIdle: true`). Subagents get their own `conversationId`
+/// and emit independent `PreInvocation`/`Stop` hooks. There is no `UserPromptSubmit` or
+/// `SessionEnd` event. Every hook payload uses protojson camelCase and carries `conversationId` on
+/// stdin (read by `HookPayload.sessionID(in:)`), so the commands pass no positional session key.
+/// Empty stdout with exit 0 is accepted cleanly on both `PreInvocation` and `Stop`.
 ///
-/// No TTL: the hook's parent process is the `antigravity` binary (`agy` execs it directly), so the
-/// daemon's process-exit watcher covers a terminated turn (SIGINT fires no `Stop`; verified) and
-/// the CPU-idle sweep covers an interrupted interactive turn (an idle CLI sits at ~0% CPU).
+/// **Process attachment and backstop TTL.** Hooks spawn under `agy` (official installer, `agy acp`,
+/// and VS Code's `agy --hub`), `antigravity` (Homebrew `antigravity-cli` cask wrapper), or
+/// `Antigravity.app/Contents/Resources/bin/language_server` (Antigravity App). On CLI runs, the
+/// daemon's process-exit watcher covers `SIGINT` (which fires no `Stop`; verified) and the
+/// CPU-idle sweep covers interrupted turns. In Antigravity App, one long-lived `language_server`
+/// hub serves every conversation, sidecar, and persistent terminal — so a missed `Stop` is bounded
+/// by a 4h `--ttl` (clamped by `manualHoldMaxHours`, refreshed on every `PreInvocation`, mirroring
+/// `OpenCodeIntegration` and `PiIntegration`).
 ///
 /// Antigravity App, CLI, and IDE all share `~/.gemini/config/hooks.json` and
 /// `~/.gemini/config/mcp_config.json`, so one integration covers all three surfaces (mirroring
@@ -45,6 +55,12 @@ struct AntigravityIntegration: AgentIntegration {
 
     /// Top-level named hook key in `~/.gemini/config/hooks.json`.
     static let hookName = "adrafinil"
+
+    /// Backstop TTL on each `PreInvocation` acquire, refreshed before every model call and clamped
+    /// by the daemon to `manualHoldMaxHours`. Sits above any single tool call or background-task
+    /// wait (`fullyIdle: false`) while bounding a missed `Stop` under Antigravity App's shared
+    /// `language_server` hub (mirroring `OpenCodeIntegration` and `PiIntegration`).
+    static let holdTTLSeconds = 4 * 3_600
 
     func isDetected(_ ctx: HookContext) -> Bool {
         let fm = FileManager.default
@@ -120,7 +136,10 @@ struct AntigravityIntegration: AgentIntegration {
     private func canonicalEntry(_ ctx: HookContext) -> [String: Any] {
         [
             "PreInvocation": [
-                ["type": "command", "command": ctx.hookCommand("acquire", tool: agent.rawValue)],
+                [
+                    "type": "command",
+                    "command": ctx.hookCommand("acquire", tool: agent.rawValue, ttlSeconds: Self.holdTTLSeconds),
+                ],
             ],
             "Stop": [
                 ["type": "command", "command": ctx.hookCommand("release", tool: agent.rawValue)],

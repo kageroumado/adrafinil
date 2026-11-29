@@ -82,6 +82,31 @@ struct HookPayloadTests {
         #expect(HookPayload.sessionID(in: data(payload)) == "sess-1")
     }
 
+    @Test
+    func `hasActiveBackgroundTasks is true only when Stop yields with fullyIdle false`() {
+        // Captured from Antigravity CLI 1.5.14 when a non-daemon background command is still
+        // running: Stop emits fullyIdle=false while the conversation waits for completion.
+        let waiting = #"{"continuationActive":false,"conversationId":"0bc1ae7f-1111-4000-8000-000000000001","error":"","executionNum":0,"fullyIdle":false,"hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}"#
+        #expect(HookPayload.hasActiveBackgroundTasks(in: data(waiting)))
+
+        // Final Stop after the background command finishes (and Stop after IsDaemon=true) reports
+        // fullyIdle=true and must release normally.
+        let idle = #"{"continuationActive":false,"conversationId":"0bc1ae7f-1111-4000-8000-000000000001","error":"","executionNum":0,"fullyIdle":true,"hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}"#
+        #expect(!HookPayload.hasActiveBackgroundTasks(in: data(idle)))
+
+        // Canceled or errored turns must always release even if fullyIdle is false.
+        let canceled = #"{"conversationId":"0bc1ae7f-1111-4000-8000-000000000001","error":"","fullyIdle":false,"hookEventName":"Stop","terminationReason":"USER_CANCELED"}"#
+        let errored = #"{"conversationId":"0bc1ae7f-1111-4000-8000-000000000001","error":"transport failed","fullyIdle":false,"hookEventName":"Stop","terminationReason":"ERROR"}"#
+        #expect(!HookPayload.hasActiveBackgroundTasks(in: data(canceled)))
+        #expect(!HookPayload.hasActiveBackgroundTasks(in: data(errored)))
+
+        // Non-Antigravity payloads (no fullyIdle field) and malformed/empty stdin never defer.
+        #expect(!HookPayload.hasActiveBackgroundTasks(in: data(#"{"session_id":"sess-1"}"#)))
+        #expect(!HookPayload.hasActiveBackgroundTasks(in: data(#"{"fullyIdle":"false"}"#)))
+        #expect(!HookPayload.hasActiveBackgroundTasks(in: data("not json")))
+        #expect(!HookPayload.hasActiveBackgroundTasks(in: Data()))
+    }
+
     // MARK: - Empty / malformed
 
     @Test

@@ -52,6 +52,13 @@ public enum HookPayload {
     public static let toolResponseField = "tool_response"
     /// The id of a Bash command launched with `run_in_background`, in its `tool_response`.
     public static let backgroundTaskIDField = "backgroundTaskId"
+    /// Antigravity's `Stop` boolean: `true` once both the turn and all non-daemon background tasks
+    /// have finished, `false` when the turn yielded while background tasks are still running.
+    public static let fullyIdleField = "fullyIdle"
+    /// Antigravity's `Stop` termination reason (`NO_TOOL_CALL`, `USER_CANCELED`, `ERROR`, …).
+    public static let terminationReasonField = "terminationReason"
+    /// Optional error message carried on a failed `Stop` payload.
+    public static let errorField = "error"
 
     /// How long a Monitor call may run, read from its `PreToolUse` payload.
     public enum MonitorDeadline: Equatable {
@@ -127,6 +134,32 @@ public enum HookPayload {
               let taskID = toolResponse[backgroundTaskIDField] as? String, !taskID.isEmpty,
               let useID = toolUseID(in: data) else { return nil }
         return (useID, taskID)
+    }
+
+    /// Whether an Antigravity `Stop` payload says the conversation yielded while non-daemon
+    /// background tasks are still running (`fullyIdle == false`), so releasing the turn's wake hold
+    /// now would let a lid-closed Mac sleep mid-task.
+    ///
+    /// Verified against Antigravity CLI 1.5.14: when an agent backgrounds a normal command
+    /// (`IsDaemon: false`) and yields to await its completion notification, `Stop` fires with
+    /// `fullyIdle: false` and `terminationReason: "NO_TOOL_CALL"`; once the task finishes,
+    /// Antigravity wakes the conversation (`PreInvocation`) and fires a final `Stop` with
+    /// `fullyIdle: true`. Long-running daemons (`IsDaemon: true`) still emit `fullyIdle: true`, so
+    /// deferring release here does not pin sleep for dev servers. Returns `false` whenever
+    /// `fullyIdle` is absent or `true`, or when the turn was canceled (`USER_CANCELED`) or errored
+    /// (`ERROR` / non-empty `error`), so aborted turns and other agents always release as usual.
+    public static func hasActiveBackgroundTasks(in data: Data) -> Bool {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let fullyIdle = obj[fullyIdleField] as? Bool,
+              !fullyIdle else { return false }
+        if let reason = obj[terminationReasonField] as? String,
+           reason == "USER_CANCELED" || reason == "ERROR" {
+            return false
+        }
+        if let error = obj[errorField] as? String, !error.isEmpty {
+            return false
+        }
+        return true
     }
 
     /// A non-empty string value at `field` in a top-level JSON object, or nil. An empty string reads

@@ -32,8 +32,21 @@ enum ReleaseCommand {
             fullKey = "\(tool):gateway"
         } else {
             // Prefer the hook's stdin `session_id` over the positional env-var expansion (see acquire).
+            let stdinPayload = CLIStdin.payload()
+            // Antigravity emits `Stop` with `fullyIdle: false` when a turn yields while non-daemon
+            // background tasks are still running, then wakes the conversation on completion and
+            // emits a final `Stop` with `fullyIdle: true`. Keep the hold across that wait so a
+            // lid-closed Mac doesn't sleep mid-task.
+            if tool == AgentKind.antigravity.rawValue,
+               let stdinPayload,
+               HookPayload.hasActiveBackgroundTasks(in: stdinPayload) {
+                Logger(subsystem: AdrafinilConstants.appBundleID, category: "CLI")
+                    .notice("release deferred for \(tool, privacy: .public) — Stop payload reported fullyIdle=false (background tasks active)")
+                exit(0)
+            }
             let positional = parser.positional(0)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let key = CLIStdin.sessionID() ?? (positional?.isEmpty == false ? positional : nil) else {
+            guard let key = stdinPayload.flatMap(HookPayload.sessionID(in:))
+                ?? (positional?.isEmpty == false ? positional : nil) else {
                 AcquireCommand.hookFailure("release: no session key (stdin payload or positional) — ignored")
             }
             // An agent-hold id (`hold:…`), an already-prefixed `<tool>:<session>` key, or a
