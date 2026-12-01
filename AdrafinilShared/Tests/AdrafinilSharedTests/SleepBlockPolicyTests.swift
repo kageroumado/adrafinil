@@ -157,6 +157,36 @@ struct SleepBlockPolicyTests {
     }
 
     @Test
+    func `a failed clear stays Adrafinil's, so a repeated unblock retries it`() throws {
+        let idle = FakeIdle(), clam = FakeClamshell()
+        let policy = SleepBlockPolicy(idle: idle, clamshell: clam)
+        try policy.set(blocked: true)
+        clam.throwOn = false
+        try policy.set(blocked: false)
+        #expect(!policy.isBlocked)
+        #expect(clam.flag == true)
+
+        clam.throwOn = nil
+        try policy.set(blocked: false)
+        #expect(clam.flag == false)
+    }
+
+    @Test
+    func `a failed clear stays Adrafinil's, so the next blocking period clears it`() throws {
+        let idle = FakeIdle(), clam = FakeClamshell()
+        let policy = SleepBlockPolicy(idle: idle, clamshell: clam)
+        try policy.set(blocked: true)
+        clam.throwOn = false
+        try policy.set(blocked: false)
+        #expect(clam.flag == true)
+
+        clam.throwOn = nil
+        try policy.set(blocked: true)
+        try policy.set(blocked: false)
+        #expect(clam.flag == false)
+    }
+
+    @Test
     func `set(false) outside a blocking period leaves another tool's block alone`() throws {
         let idle = FakeIdle(), clam = FakeClamshell()
         let policy = SleepBlockPolicy(idle: idle, clamshell: clam)

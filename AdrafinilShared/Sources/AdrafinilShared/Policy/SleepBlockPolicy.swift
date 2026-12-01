@@ -39,8 +39,8 @@ public protocol ClamshellSleepControlling: AnyObject {
 public final class SleepBlockPolicy {
     public private(set) var isBlocked = false
 
-    /// Whether this blocking period's clamshell block is Adrafinil's to clear: `nil` outside a
-    /// blocking period, `false` while another tool had already set `SleepDisabled`.
+    /// Whether the clamshell block is Adrafinil's to clear: `false` while another tool had already
+    /// set `SleepDisabled`, `nil` once a blocking period has ended and its block is cleared.
     private var ownsClamshellBlock: Bool?
 
     private let idle: IdleSleepAsserting
@@ -68,8 +68,11 @@ public final class SleepBlockPolicy {
             try clamshell.setDisabled(true)
         } else {
             idle.release()
-            if ownsClamshellBlock == true {
-                try? clamshell.setDisabled(false)
+            // A clear that fails leaves the flag set and still Adrafinil's: keeping the ownership
+            // makes the next unblock retry it, and the next blocking period clear it on release.
+            if ownsClamshellBlock == true, (try? clamshell.setDisabled(false)) == nil {
+                isBlocked = false
+                return
             }
             ownsClamshellBlock = nil
         }
