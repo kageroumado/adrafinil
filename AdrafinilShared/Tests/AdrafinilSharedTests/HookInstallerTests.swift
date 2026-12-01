@@ -58,7 +58,7 @@ struct HookInstallerTests {
 
     @Test(arguments: [".gemini/antigravity-cli", ".gemini/antigravity", ".gemini/antigravity-ide"])
     func `antigravity is detected by each surface directory without false-detecting gemini cli`(dir: String) throws {
-        let home = try makeFakeHome(detectedDirs: [dir, ".gemini/config"])
+        let home = try makeFakeHome(detectedDirs: [dir, ".gemini/config", ".gemini/sandbox"])
         defer { try? FileManager.default.removeItem(at: home) }
 
         let detected = HookInstaller.detectedAgents(homeRoot: home.path)

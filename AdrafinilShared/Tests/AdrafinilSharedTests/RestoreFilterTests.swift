@@ -78,6 +78,21 @@ struct RestoreFilterTests {
         #expect(!RestoreFilter.executablePlausiblyMatches(
             storedName: "claude-code", currentPath: "/bin/sh",
         ))
+        // Known-agent binary aliases whose name shares no substring with `AgentKind.rawValue`
+        // (official installer `~/.local/bin/agy`, bundled `Antigravity.app/…/language_server`)
+        // must survive a daemon restart, while unrelated binaries stay rejected.
+        #expect(RestoreFilter.executablePlausiblyMatches(
+            storedName: "antigravity", currentPath: "/Users/u/.local/bin/agy",
+        ))
+        #expect(RestoreFilter.executablePlausiblyMatches(
+            storedName: "antigravity", currentPath: "/Applications/Antigravity.app/Contents/Resources/bin/language_server",
+        ))
+        #expect(!RestoreFilter.executablePlausiblyMatches(
+            storedName: "antigravity", currentPath: "/Applications/Other.app/Contents/Resources/bin/language_server",
+        ))
+        #expect(!RestoreFilter.executablePlausiblyMatches(
+            storedName: "antigravity", currentPath: "/usr/libexec/mdworker",
+        ))
     }
 
     @Test

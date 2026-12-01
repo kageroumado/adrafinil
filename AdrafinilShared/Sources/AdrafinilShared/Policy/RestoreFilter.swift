@@ -45,12 +45,22 @@ public enum RestoreFilter {
 
     /// Whether a live executable path plausibly belongs to the process the assertion was stored
     /// for. Exact comparison is impossible: the stored `processName` may be a tool label
-    /// ("claude-code") while the binary is `claude` — or even a versioned basename like `2.1.156`
-    /// under a `claude/versions/` directory. So the check is containment between the stored name
-    /// and each path component, in either direction, ignoring trivially short components. A false
-    /// positive merely defers to the CPU-idle sweep; a recycled PID pointing at an unrelated
-    /// binary (`mdworker`, `WindowServer`) is dropped.
+    /// ("claude-code", "antigravity") while the binary is `claude`, `agy`, a bundled app backend
+    /// (`Antigravity.app/…/language_server`), or a versioned basename like `2.1.156` under a
+    /// `claude/versions/` directory. Known agents are matched through `AgentKind.forRunningProcess`
+    /// first (so aliases like `antigravity` → `~/.local/bin/agy` survive a daemon restart); the
+    /// fallback checks containment between the stored name and each path component, in either
+    /// direction, ignoring trivially short components. A false positive merely defers to the
+    /// CPU-idle sweep; a recycled PID pointing at an unrelated binary (`mdworker`, `WindowServer`)
+    /// is dropped.
     static func executablePlausiblyMatches(storedName: String, currentPath: String) -> Bool {
+        if let storedKind = AgentKind(rawValue: storedName),
+           AgentKind.forRunningProcess(
+               name: (currentPath as NSString).lastPathComponent,
+               path: currentPath,
+           ) == storedKind {
+            return true
+        }
         let stored = storedName.lowercased()
         guard stored.count >= 3 else { return true }
         return (currentPath as NSString).pathComponents.contains { component in

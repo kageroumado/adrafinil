@@ -7,13 +7,14 @@ struct GeminiCLIIntegration: AgentIntegration {
     let agent = AgentKind.geminiCLI
 
     /// Antigravity stores its own data under `~/.gemini/` (`antigravity-cli/`, `antigravity/`,
-    /// `antigravity-ide/`, `config/`), so a `~/.gemini` directory containing only those entries
-    /// belongs to Antigravity rather than Gemini CLI.
+    /// `antigravity-ide/`, `config/`, `sandbox/`), so a `~/.gemini` directory containing only those
+    /// entries belongs to Antigravity rather than Gemini CLI.
     private static let antigravityOnlyEntries: Set<String> = [
         "antigravity",
         "antigravity-cli",
         "antigravity-ide",
         "config",
+        "sandbox",
     ]
 
     func isDetected(_ ctx: HookContext) -> Bool {

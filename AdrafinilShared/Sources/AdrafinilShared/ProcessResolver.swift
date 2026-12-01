@@ -50,17 +50,26 @@ public enum ProcessResolver {
     }
 
     /// Whether an executable path belongs to a known agent. The basename is checked against
-    /// `names`; path *components* are additionally checked, but only for the agents in
-    /// `AgentKind.componentMatchedBinaryNames` — versioned installs have a version string as
-    /// their basename (e.g. `~/.local/share/claude/versions/2.1.156`, recognizable only by its
-    /// `claude` segment; basename-only matching missed Claude entirely, leaving its assertion
-    /// unwatchable), while generic names like `pi` would otherwise claim any executable under a
-    /// same-named project directory.
+    /// `names`, followed by scoped bundled backends (`AgentKind.bundledBackendKind`, gated on
+    /// `names` containing at least one of that agent's binary names); path *components* are
+    /// additionally checked, but only for the agents in `AgentKind.componentMatchedBinaryNames` —
+    /// versioned installs have a version string as their basename (e.g.
+    /// `~/.local/share/claude/versions/2.1.156`, recognizable only by its `claude` segment;
+    /// basename-only matching missed Claude entirely, leaving its assertion unwatchable), while
+    /// generic names like `pi` would otherwise claim any executable under a same-named project
+    /// directory.
     public static func pathMatchesAgent(_ path: String, names: Set<String>) -> Bool {
-        if names.contains((path as NSString).lastPathComponent) { return true }
+        let nsPath = path as NSString
+        let basename = nsPath.lastPathComponent
+        if names.contains(basename) { return true }
+        let components = nsPath.pathComponents
+        if let bundled = AgentKind.bundledBackendKind(name: basename, pathComponents: components),
+           bundled.binaryNames.contains(where: names.contains) {
+            return true
+        }
         let componentNames = names.intersection(AgentKind.componentMatchedBinaryNames)
         guard !componentNames.isEmpty else { return false }
-        return (path as NSString).pathComponents.contains { componentNames.contains($0) }
+        return components.contains { componentNames.contains($0) }
     }
 
     /// All currently running processes as `(pid, basename, fullPath)`. Used by the daemon's periodic

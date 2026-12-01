@@ -100,6 +100,7 @@ struct AgentKindTests {
         #expect(allNames.contains("opencode"))
         #expect(allNames.contains("devin"))
         #expect(allNames.contains("antigravity"))
+        #expect(allNames.contains("agy"))
     }
 
     @Test
@@ -150,6 +151,36 @@ struct AgentKindTests {
         let path = "/opt/homebrew/Caskroom/antigravity-cli/1.5.14,5302690847260672/antigravity"
         #expect(AgentKind.forRunningProcess(name: "antigravity", path: path) == .antigravity)
         #expect(ProcessResolver.pathMatchesAgent(path, names: AgentKind.allBinaryNames))
+    }
+
+    /// The official Antigravity CLI installer (`install.sh`), ACP (`agy acp`), and VS Code's
+    /// background hub (`agy --hub`) run a native binary named `agy` (commonly `~/.local/bin/agy`).
+    @Test
+    func `official installer agy binary resolves to antigravity`() {
+        let path = "/Users/u/.local/bin/agy"
+        #expect(AgentKind.forRunningProcess(name: "agy", path: path) == .antigravity)
+        #expect(ProcessResolver.pathMatchesAgent(path, names: AgentKind.allBinaryNames))
+    }
+
+    /// Antigravity App runs its agent backend as `Antigravity.app/Contents/Resources/bin/language_server`,
+    /// which directly spawns hooks and tool shells. It must resolve to `.antigravity` without
+    /// claiming unrelated `language_server` binaries or bypassing caller-specified name filters.
+    @Test
+    func `antigravity app bundled language server resolves only inside Antigravity app`() {
+        let systemApp = "/Applications/Antigravity.app/Contents/Resources/bin/language_server"
+        let userApp = "/Users/u/Applications/Antigravity.app/Contents/Resources/bin/language_server"
+        #expect(AgentKind.forRunningProcess(name: "language_server", path: systemApp) == .antigravity)
+        #expect(AgentKind.forRunningProcess(name: "language_server", path: userApp) == .antigravity)
+        #expect(ProcessResolver.pathMatchesAgent(systemApp, names: AgentKind.allBinaryNames))
+        #expect(ProcessResolver.pathMatchesAgent(userApp, names: AgentKind.allBinaryNames))
+        #expect(!ProcessResolver.pathMatchesAgent(systemApp, names: ["claude", "codex"]))
+
+        let unrelatedApp = "/Applications/Other.app/Contents/Resources/bin/language_server"
+        let bareServer = "/usr/local/bin/language_server"
+        #expect(AgentKind.forRunningProcess(name: "language_server", path: unrelatedApp) == nil)
+        #expect(AgentKind.forRunningProcess(name: "language_server", path: bareServer) == nil)
+        #expect(!ProcessResolver.pathMatchesAgent(unrelatedApp, names: AgentKind.allBinaryNames))
+        #expect(!ProcessResolver.pathMatchesAgent(bareServer, names: AgentKind.allBinaryNames))
     }
 
     /// Homebrew's cask symlinks `codex` → a triple-suffixed real binary, and `proc_pidpath` resolves

@@ -102,7 +102,7 @@ These support shell-command hooks with a session-start and (mostly) a session-en
 | Cursor | `~/.cursor/hooks.json` | `beforeSubmitPrompt` (`--ttl 3600`) | `stop` |
 | Gemini CLI | `~/.gemini/settings.json` | `SessionStart` | `SessionEnd` |
 | Devin | `~/.config/devin/config.json` | `UserPromptSubmit` | `Stop` + `SessionEnd` |
-| Antigravity | `~/.gemini/config/hooks.json` | `PreInvocation` | `Stop` |
+| Antigravity | `~/.gemini/config/hooks.json` | `PreInvocation` (`--ttl 14400`) | `Stop` |
 
 Claude Code, Codex, Gemini CLI, and Devin share a nested JSON shape (`{"hooks": {event: [{"hooks": [{type, command}]}]}}`); Cursor uses a flatter shape (`{"command": …}` entries directly); Antigravity maps top-level named hooks (`{"adrafinil": {"PreInvocation": [{"type": "command", "command": …}], "Stop": […]}}`) and sends camelCase `conversationId` on stdin. Only Claude Code also exposes a real session-id env var; the others deliver the id only on stdin.
 
@@ -131,10 +131,15 @@ sweep releases it; the same wiring covers Devin Desktop's "Devin Local" agent to
 `devin acp` reads the same user config, and since one long-lived `devin acp` serves every chat,
 turn holds attach to that shared process: `Stop` releases them, and a chat-UI cancel (which fires
 no `Stop`) is caught by the CPU-idle sweep once the process idles between turns; verified on
-Desktop 3.10.48, so unlike Cursor no TTL is needed; Antigravity `PreInvocation`/`Stop` under a
-top-level `"adrafinil"` named hook in `~/.gemini/config/hooks.json`, verified against Antigravity
-CLI 1.5.14 — hooks run under the `antigravity` binary, `SIGINT` fires no `Stop` and is caught by
-process-exit / CPU-idle release, and an idle CLI sits at ~0% CPU so no TTL is needed; the same
+Desktop 3.10.48, so unlike Cursor no TTL is needed; Antigravity `PreInvocation` (`--ttl 14400`) /
+`Stop` under a top-level `"adrafinil"` named hook in `~/.gemini/config/hooks.json`, verified
+against Antigravity CLI 1.5.14 and Antigravity App 2.36.0 — hooks run under `agy` (official
+installer / ACP / VS Code hub), `antigravity` (Homebrew cask wrapper), or
+`Antigravity.app/Contents/Resources/bin/language_server` (App backend); `Stop` defers release when
+`fullyIdle` is `false` (non-daemon background task still running, releasing on the follow-up
+`fullyIdle: true` `Stop`; daemons still report `fullyIdle: true`); `SIGINT` fires no `Stop` and is
+caught by process-exit / CPU-idle release on CLI runs, while the 4h `--ttl` (refreshed on each
+`PreInvocation`) bounds a missed `Stop` under the App's shared `language_server` hub; the same
 `~/.gemini/config/hooks.json` and `mcp_config.json` are shared by Antigravity CLI, App, and IDE). Cursor's acquire additionally carries a
 `--ttl`: its holds attach to the single long-lived Cursor app process, which neither the process-exit
 watcher nor the CPU-idle sweep can catch (the app's own UI keeps the tree busy), so the TTL —

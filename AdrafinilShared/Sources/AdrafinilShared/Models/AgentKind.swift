@@ -45,8 +45,11 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         case .geminiCLI: ["gemini"]
         case .devin: ["devin"]
         // Homebrew's `antigravity-cli` cask wraps `agy` with a shell script that execs the real
-        // `antigravity` binary under Caskroom, so `proc_pidpath` sees basename `antigravity`.
-        case .antigravity: ["antigravity"]
+        // `antigravity` binary under Caskroom, while the official installer (`install.sh`), ACP
+        // (`agy acp`), and IDE extensions (`agy --hub`) run a native binary named `agy`.
+        // Antigravity App's bundled `language_server` is matched via `bundledBackendKind` below so
+        // bare `language_server` binaries from other tools are never misattributed.
+        case .antigravity: ["antigravity", "agy"]
         case .aider: ["aider"]
         case .hermes: ["hermes"]
         // npm's `opencode-ai` package maps its bin entry to `bin/opencode.exe` (yes, on macOS), and
@@ -83,13 +86,32 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         return map
     }()
 
-    /// Identify the agent owning a running process: by basename first, then — only for the
-    /// agents in `componentMatchedBinaryNames` — by path component, so versioned installs
-    /// (e.g. `…/claude/versions/2.1.156`, basename `2.1.156`) are still recognized by their
-    /// `claude` path segment. Returns nil if unknown.
+    /// Bundled desktop-app backend executables whose basename alone is generic and must be paired
+    /// with a specific `.app` bundle path component.
+    ///
+    /// Antigravity App (Electron) runs its agent backend as
+    /// `Antigravity.app/Contents/Resources/bin/language_server`, which directly spawns hooks and
+    /// tool shells (mirroring Devin Desktop's bundled `devin acp`). Matching the backend instead of
+    /// the outer `Antigravity` Electron process keeps holds off the noisy GPU/Renderer UI tree,
+    /// while requiring the `Antigravity.app` path component prevents false-matching unrelated
+    /// `language_server` processes.
+    public static func bundledBackendKind(name: String, pathComponents: [String]) -> AgentKind? {
+        if name == "language_server", pathComponents.contains("Antigravity.app") {
+            return .antigravity
+        }
+        return nil
+    }
+
+    /// Identify the agent owning a running process: by basename first, then by scoped bundled
+    /// backend path (`bundledBackendKind`), then — only for the agents in
+    /// `componentMatchedBinaryNames` — by path component, so versioned installs (e.g.
+    /// `…/claude/versions/2.1.156`, basename `2.1.156`) are still recognized by their `claude`
+    /// path segment. Returns nil if unknown.
     public static func forRunningProcess(name: String, path: String) -> AgentKind? {
         if let kind = byBinaryName[name] { return kind }
-        for component in (path as NSString).pathComponents where componentMatchedBinaryNames.contains(component) {
+        let components = (path as NSString).pathComponents
+        if let kind = bundledBackendKind(name: name, pathComponents: components) { return kind }
+        for component in components where componentMatchedBinaryNames.contains(component) {
             if let kind = byBinaryName[component] { return kind }
         }
         return nil

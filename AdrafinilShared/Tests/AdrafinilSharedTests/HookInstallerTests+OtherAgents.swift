@@ -351,7 +351,7 @@ extension HookInstallerTests {
         home.path + "/.gemini/config/hooks.json"
     }
 
-    private static let antigravityAcquire = "/usr/local/bin/adrafinil acquire --tool antigravity"
+    private static let antigravityAcquire = "/usr/local/bin/adrafinil acquire --tool antigravity --ttl 14400"
     private static let antigravityRelease = "/usr/local/bin/adrafinil release --tool antigravity"
 
     @Test
