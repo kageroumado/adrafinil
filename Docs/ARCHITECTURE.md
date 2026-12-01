@@ -219,7 +219,7 @@ A periodic check (every 30s) releases an assertion when: its owning PID is gone;
 
 ### 4.3 Thermal cutout
 
-While the lid is closed AND ≥1 assertion is held, the daemon polls the SMC (sensor `TC0P`, CPU proximity; threshold 80°C default, configurable 70–95°C). On crossing it releases **all** assertions, logs a `thermalCutout` event, allows sleep, and records a cutout entry for the lid-open summary — so a bag-bound Mac can't cook itself. SMC access is public API (open `AppleSMC`, keyed read), no entitlements.
+While the lid is closed AND ≥1 assertion is held, the daemon polls the SMC (sensor `TC0P`, CPU proximity; threshold 80°C default, configurable 70–95°C). Once the reading has stayed at or above the threshold for four polls in a row (`ThermalCutoutDebouncer`, ~45 s at the 15 s poll; a single hot reading just after the lid closes on a busy Mac is ordinary open-lid heat) it releases **all** assertions, logs a `thermalCutout` event, allows sleep, and records a cutout entry for the lid-open summary — so a bag-bound Mac can't cook itself. SMC access is public API (open `AppleSMC`, keyed read), no entitlements.
 
 A fired cutout (thermal or low-battery) **latches** (`CutoutLatch`): the still-running agent's next hook event would otherwise re-acquire within seconds and the system would oscillate acquire → cutout → release → re-acquire. While latched, acquires are rejected (with the reason on the wire). The latch clears when the hazard genuinely recedes — temperature at least 5°C under the threshold, back on AC or charge 5% over the threshold — or when the lid opens.
 

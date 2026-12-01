@@ -29,6 +29,7 @@ final class ThermalMonitor {
 
     private let smc = SMCReader()
     private var timer: Timer?
+    private var debouncer = ThermalCutoutDebouncer()
 
     func start() {
         _ = smc.open()
@@ -55,6 +56,7 @@ final class ThermalMonitor {
     private func stopPolling() {
         timer?.invalidate()
         timer = nil
+        debouncer.reset()
     }
 
     private func tick() {
@@ -63,16 +65,23 @@ final class ThermalMonitor {
         lastReadingCelsius = temp
         onReading?(temp)
 
-        // Only cut out while we are actively keeping the Mac awake with the lid closed (the gate
-        // lives in AdrafinilShared, where it is unit-tested).
-        guard ThermalCutoutEvaluator().shouldCutout(
+        // Only cut out while we are actively keeping the Mac awake with the lid closed, and only
+        // once that has held at or above the threshold for several readings in a row (the gate
+        // and the debounce live in AdrafinilShared, where they are unit-tested).
+        let qualifies = ThermalCutoutEvaluator().shouldCutout(
             temperatureCelsius: temp,
             thresholdCelsius: thresholdCelsius,
             enabled: enabled,
             lidClosed: lidClosed,
             isBlocking: isBlocking,
-        ) else { return }
-        log.warning("Thermal cutout: \(temp)°C >= \(self.thresholdCelsius)°C")
+        )
+        guard debouncer.record(qualifies: qualifies) else {
+            if qualifies {
+                log.notice("Thermal reading \(temp)°C >= \(self.thresholdCelsius)°C (\(self.debouncer.consecutiveReadings)/\(self.debouncer.requiredReadings))")
+            }
+            return
+        }
+        log.warning("Thermal cutout: \(temp)°C >= \(self.thresholdCelsius)°C for \(self.debouncer.requiredReadings) readings in a row")
         onCutout?()
     }
 }
