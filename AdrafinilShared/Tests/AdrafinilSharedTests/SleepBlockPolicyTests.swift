@@ -22,14 +22,22 @@ struct SleepBlockPolicyTests {
         }
     }
 
+    /// Models the machine-wide `SleepDisabled` flag: `flag` is what `isDisabled()` reads back, and
+    /// tests set it directly to stand in for another tool (Amphetamine) writing it.
     final class FakeClamshell: ClamshellSleepControlling {
         struct Boom: Error {}
         private(set) var calls: [Bool] = []
+        var flag: Bool? = false
         /// When set, `setDisabled(throwOn)` throws.
         var throwOn: Bool?
+        func isDisabled() -> Bool? {
+            flag
+        }
+
         func setDisabled(_ disabled: Bool) throws {
             if let throwOn, throwOn == disabled { throw Boom() }
             calls.append(disabled)
+            flag = disabled
         }
     }
 
@@ -97,5 +105,85 @@ struct SleepBlockPolicyTests {
         try policy.set(blocked: false) // must not throw
         #expect(!policy.isBlocked)
         #expect(!idle.isHeld)
+    }
+
+    @Test
+    func `a block another tool set before the period is left in place on release`() throws {
+        let idle = FakeIdle(), clam = FakeClamshell()
+        let policy = SleepBlockPolicy(idle: idle, clamshell: clam)
+        clam.flag = true // Amphetamine's closed-display mode
+        try policy.set(blocked: true)
+        try policy.set(blocked: true) // reconcile re-assert
+        try policy.set(blocked: false)
+        #expect(clam.calls == [false, true, true])
+        #expect(clam.flag == true)
+        #expect(!idle.isHeld)
+    }
+
+    @Test
+    func `the block becomes Adrafinil's to clear once the other tool lets go mid-period`() throws {
+        let idle = FakeIdle(), clam = FakeClamshell()
+        let policy = SleepBlockPolicy(idle: idle, clamshell: clam)
+        clam.flag = true
+        try policy.set(blocked: true)
+        clam.flag = false // the other tool ends its session
+        try policy.set(blocked: true) // re-assert sets it again, now as Adrafinil's
+        try policy.set(blocked: false)
+        #expect(clam.calls == [false, true, true, false])
+        #expect(clam.flag == false)
+    }
+
+    @Test
+    func `ownership is decided per blocking period`() throws {
+        let idle = FakeIdle(), clam = FakeClamshell()
+        let policy = SleepBlockPolicy(idle: idle, clamshell: clam)
+        clam.flag = true
+        try policy.set(blocked: true)
+        try policy.set(blocked: false)
+        clam.flag = false // the other tool is gone before the next period
+        try policy.set(blocked: true)
+        try policy.set(blocked: false)
+        #expect(clam.flag == false)
+    }
+
+    @Test
+    func `an unreadable flag counts as Adrafinil's, so release still clears it`() throws {
+        let idle = FakeIdle(), clam = FakeClamshell()
+        let policy = SleepBlockPolicy(idle: idle, clamshell: clam)
+        clam.flag = nil
+        try policy.set(blocked: true)
+        try policy.set(blocked: false)
+        #expect(clam.calls == [false, true, false])
+    }
+
+    @Test
+    func `set(false) outside a blocking period leaves another tool's block alone`() throws {
+        let idle = FakeIdle(), clam = FakeClamshell()
+        let policy = SleepBlockPolicy(idle: idle, clamshell: clam)
+        clam.flag = true
+        try policy.set(blocked: false) // daemon startup sync with nothing held
+        #expect(clam.calls == [false])
+        #expect(clam.flag == true)
+    }
+}
+
+@Suite("SleepDisabledParser")
+struct SleepDisabledParserTests {
+    @Test
+    func `reads SleepDisabled 1 from the system-wide section`() {
+        let output = "System-wide power settings:\n SleepDisabled\t\t1\nCurrently in use:\n standby              0\n"
+        #expect(SleepDisabledParser.isDisabled(pmsetOutput: output))
+    }
+
+    @Test
+    func `reads SleepDisabled 0`() {
+        let output = "System-wide power settings:\n SleepDisabled\t\t0\nCurrently in use:\n"
+        #expect(!SleepDisabledParser.isDisabled(pmsetOutput: output))
+    }
+
+    @Test
+    func `a missing SleepDisabled line means the flag is clear`() {
+        let output = "System-wide power settings:\nCurrently in use:\n standby              0\n sleep                0 (sleep prevented by coreaudiod)\n"
+        #expect(!SleepDisabledParser.isDisabled(pmsetOutput: output))
     }
 }

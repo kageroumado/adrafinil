@@ -9,9 +9,11 @@ public protocol IdleSleepAsserting: AnyObject {
     func release()
 }
 
-/// Applies and clears the global clamshell-sleep block — the `SleepDisabled` power setting
+/// Reads, applies and clears the global clamshell-sleep block — the `SleepDisabled` power setting
 /// (`pmset -a disablesleep`). Throwing because the underlying mechanism can fail.
 public protocol ClamshellSleepControlling: AnyObject {
+    /// The current `SleepDisabled` value, or `nil` when it can't be read.
+    func isDisabled() -> Bool?
     func setDisabled(_ disabled: Bool) throws
 }
 
@@ -27,9 +29,19 @@ public protocol ClamshellSleepControlling: AnyObject {
 /// `set(true)` re-asserts the clamshell block, which the daemon relies on to recover after a
 /// sleep/wake transition. Every step is idempotent. An error applying the block propagates (the
 /// XPC layer surfaces it); an error *clearing* the block on unblock is swallowed (best-effort —
-/// the conformer logs its own failure), matching the original `SleepBlocker` behavior.
+/// the conformer logs its own failure).
+///
+/// `SleepDisabled` is one machine-wide flag that other tools set too (Amphetamine's closed-display
+/// mode runs `pmset -a disablesleep 1`). Unblocking clears it only when this policy turned it on:
+/// a `set(true)` that finds it already set leaves it to the other tool, and re-checks on every
+/// re-assert, so the block becomes Adrafinil's to clear once the other tool lets go. An unreadable
+/// flag counts as Adrafinil's, so a block Adrafinil applied is never left behind.
 public final class SleepBlockPolicy {
     public private(set) var isBlocked = false
+
+    /// Whether this blocking period's clamshell block is Adrafinil's to clear: `nil` outside a
+    /// blocking period, `false` while another tool had already set `SleepDisabled`.
+    private var ownsClamshellBlock: Bool?
 
     private let idle: IdleSleepAsserting
     private let clamshell: ClamshellSleepControlling
@@ -49,10 +61,17 @@ public final class SleepBlockPolicy {
             // clamshell block is retried while the idle assertion stays continuously held. The error
             // propagates so the daemon knows the block isn't yet complete.
             idle.acquire()
+            // Once the block is Adrafinil's the flag reads back as its own `1`, so stop asking.
+            if ownsClamshellBlock != true {
+                ownsClamshellBlock = clamshell.isDisabled() != true
+            }
             try clamshell.setDisabled(true)
         } else {
             idle.release()
-            try? clamshell.setDisabled(false)
+            if ownsClamshellBlock == true {
+                try? clamshell.setDisabled(false)
+            }
+            ownsClamshellBlock = nil
         }
         isBlocked = blocked
     }

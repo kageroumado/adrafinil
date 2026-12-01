@@ -136,30 +136,59 @@ private final class PMSetClamshellControl: ClamshellSleepControlling {
     /// loop behind it.
     private static let pmsetTimeout: TimeInterval = 10
 
+    /// How long the pipe readers may run on after `pmset` has exited.
+    private static let drainTimeout: TimeInterval = 2
+
+    /// Reads `SleepDisabled` from `pmset -g`, which lists it under the system-wide settings only
+    /// while it is set (`SleepDisabled  1`).
+    func isDisabled() -> Bool? {
+        do {
+            let output = try runPMSet(["-g"])
+            let disabled = SleepDisabledParser.isDisabled(pmsetOutput: output)
+            log.notice("pmset -g reports SleepDisabled \(disabled ? "1" : "0", privacy: .public)")
+            return disabled
+        } catch {
+            log.error("pmset -g failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
     func setDisabled(_ disabled: Bool) throws {
+        _ = try runPMSet(["-a", "disablesleep", disabled ? "1" : "0"])
+    }
+
+    /// Runs `/usr/bin/pmset` with `arguments` and returns its standard output. Throws if it exits
+    /// non-zero or runs past `pmsetTimeout`.
+    private func runPMSet(_ arguments: [String]) throws -> String {
+        let command = "pmset " + arguments.joined(separator: " ")
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-a", "disablesleep", disabled ? "1" : "0"]
+        task.arguments = arguments
 
-        let errPipe = Pipe()
+        let outPipe = Pipe(), errPipe = Pipe()
+        task.standardOutput = outPipe
         task.standardError = errPipe
-        task.standardOutput = Pipe()
-
-        // Drain stderr while pmset runs: reading only after exit deadlocks if it ever fills the
-        // pipe, and the helper would then hold its policy lock forever.
-        let errBuffer = OSAllocatedUnfairLock(initialState: Data())
-        errPipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if !chunk.isEmpty { errBuffer.withLock { $0.append(chunk) } }
-        }
-        defer { errPipe.fileHandleForReading.readabilityHandler = nil }
 
         let exited = DispatchSemaphore(value: 0)
         task.terminationHandler = { _ in exited.signal() }
         try task.run()
 
+        // Read each pipe to its end on its own thread while pmset runs. One reader per pipe keeps
+        // the bytes in order, and a pipe that fills can't stall pmset while the helper holds its
+        // policy lock.
+        let outBuffer = OSAllocatedUnfairLock(initialState: Data())
+        let errBuffer = OSAllocatedUnfairLock(initialState: Data())
+        let drained = DispatchGroup()
+        for (pipe, buffer) in [(outPipe, outBuffer), (errPipe, errBuffer)] {
+            let handle = pipe.fileHandleForReading
+            DispatchQueue.global(qos: .userInitiated).async(group: drained) {
+                let data = handle.readDataToEndOfFile()
+                buffer.withLock { $0 = data }
+            }
+        }
+
         guard exited.wait(timeout: .now() + Self.pmsetTimeout) == .success else {
-            log.error("pmset -a disablesleep \(disabled ? "1" : "0", privacy: .public) did not exit within \(Self.pmsetTimeout, privacy: .public)s — killing it")
+            log.error("\(command, privacy: .public) did not exit within \(Self.pmsetTimeout, privacy: .public)s — killing it")
             task.terminate()
             _ = exited.wait(timeout: .now() + 2)
             throw NSError(
@@ -168,7 +197,13 @@ private final class PMSetClamshellControl: ClamshellSleepControlling {
                 userInfo: [NSLocalizedDescriptionKey: "pmset timed out"],
             )
         }
-        log.notice("pmset -a disablesleep \(disabled ? "1" : "0", privacy: .public) exited \(task.terminationStatus, privacy: .public)")
+        log.notice("\(command, privacy: .public) exited \(task.terminationStatus, privacy: .public)")
+
+        // pmset's exit closes its ends of the pipes, so the readers finish at once. The bound
+        // covers a descendant that inherited them; output missing after it reads as empty.
+        if drained.wait(timeout: .now() + Self.drainTimeout) != .success {
+            log.error("\(command, privacy: .public) left its output pipes open past \(Self.drainTimeout, privacy: .public)s")
+        }
 
         guard task.terminationStatus == 0 else {
             let err = errBuffer.withLock { $0 }
@@ -179,5 +214,6 @@ private final class PMSetClamshellControl: ClamshellSleepControlling {
                 userInfo: [NSLocalizedDescriptionKey: msg],
             )
         }
+        return String(data: outBuffer.withLock { $0 }, encoding: .utf8) ?? ""
     }
 }
