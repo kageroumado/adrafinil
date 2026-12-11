@@ -347,7 +347,9 @@ enum VibeHooksTOML {
     /// uninstall leaves the file as it started.
     private static func removeTable(_ table: HooksTable, from lines: inout [String]) {
         var start = table.lines.lowerBound
-        while start > 0, lines[start - 1].trimmingCharacters(in: .whitespaces).isEmpty { start -= 1 }
+        while start > 0, lines[start - 1].trimmingCharacters(in: .whitespaces).isEmpty {
+            start -= 1
+        }
         lines.removeSubrange(start ..< table.lines.upperBound)
     }
 

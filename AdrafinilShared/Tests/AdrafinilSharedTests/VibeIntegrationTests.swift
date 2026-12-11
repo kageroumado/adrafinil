@@ -13,9 +13,15 @@ struct VibeIntegrationTests {
         return root
     }
 
-    private func hooksPath(_ home: URL) -> String { home.path + "/.vibe/hooks.toml" }
-    private func installer(_ home: URL) -> HookInstaller { HookInstaller(cliPath: cli, homeRoot: home.path) }
-    private func read(_ home: URL) throws -> String { try String(contentsOfFile: hooksPath(home), encoding: .utf8) }
+    private func hooksPath(_ home: URL) -> String {
+        home.path + "/.vibe/hooks.toml"
+    }
+    private func installer(_ home: URL) -> HookInstaller {
+        HookInstaller(cliPath: cli, homeRoot: home.path)
+    }
+    private func read(_ home: URL) throws -> String {
+        try String(contentsOfFile: hooksPath(home), encoding: .utf8)
+    }
 
     private let wakatime = """
     # my hooks
@@ -26,7 +32,7 @@ struct VibeIntegrationTests {
     match = "*"
     timeout = 10.0
     description = "Send Vibe AI coding activity to WakaTime/Hackatime"
-
+    
     """
 
     @Test
@@ -123,7 +129,7 @@ struct VibeIntegrationTests {
         defer { try? FileManager.default.removeItem(at: home) }
         try "hooks = []\n".write(toFile: hooksPath(home), atomically: true, encoding: .utf8)
         _ = try installer(home).install(for: .vibe, dryRun: false)
-        #expect(!(try read(home)).contains("hooks = []"))
+        #expect(try !read(home).contains("hooks = []"))
         #expect(installer(home).installState(for: .vibe) == .installed)
 
         try "hooks = [{ name = \"x\" }]\n".write(toFile: hooksPath(home), atomically: true, encoding: .utf8)
@@ -142,7 +148,7 @@ struct VibeIntegrationTests {
         [[hooks]]
         name = "adrafinil-acquire"
         '''
-
+        
         """
         let out = try VibeHooksTOML.removing(names: ["adrafinil-acquire"], from: content, path: "x")
         #expect(out == content)
@@ -183,7 +189,7 @@ struct VibeIntegrationTests {
         defer { try? FileManager.default.removeItem(at: home) }
         try (line + "\n").write(toFile: hooksPath(home), atomically: true, encoding: .utf8)
         _ = try installer(home).install(for: .vibe, dryRun: false)
-        #expect(!(try read(home)).contains("= []"))
+        #expect(try !read(home).contains("= []"))
         #expect(installer(home).installState(for: .vibe) == .installed)
     }
 
