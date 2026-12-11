@@ -161,7 +161,74 @@ struct VibeIntegrationTests {
     }
 
     @Test
+    func `a triple quote in a comment does not swallow the next table`() throws {
+        let content = "[[hooks]]\nname = \"adrafinil-acquire\"\ntype = \"pre_agent\"\ncommand = \"c\" # \"\"\"\n\n[[hooks]]\nname = \"mine\"\ntype = \"post_llm\"\ncommand = \"x\"\n"
+        let out = try VibeHooksTOML.removing(names: ["adrafinil-acquire"], from: content, path: "x")
+        #expect(!out.contains("adrafinil-acquire"))
+        #expect(out.contains("[[hooks]]\nname = \"mine\"\ntype = \"post_llm\"\ncommand = \"x\"\n"))
+    }
+
+    @Test
+    func `a name key quoted inside a multi line string does not claim the table`() throws {
+        let content = "[[hooks]]\ncommand = '''\ncat <<EOF\nname = \"adrafinil-acquire\"\nEOF\n'''\nname = \"mine\"\ntype = \"post_llm\"\n"
+        let out = try VibeHooksTOML.removing(names: ["adrafinil-acquire"], from: content, path: "x")
+        #expect(out == content)
+        let installed = try VibeHooksTOML.installing([], into: content, path: "x")
+        #expect(installed.contains("name = \"mine\""))
+    }
+
+    @Test(arguments: ["\"hooks\" = []", "'hooks' = []", "hooks=[]  # none"])
+    func `quoted or compact empty hooks keys are replaced`(line: String) throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        try (line + "\n").write(toFile: hooksPath(home), atomically: true, encoding: .utf8)
+        _ = try installer(home).install(for: .vibe, dryRun: false)
+        #expect(!(try read(home)).contains("= []"))
+        #expect(installer(home).installState(for: .vibe) == .installed)
+    }
+
+    @Test
+    func `quoted populated hooks key is refused`() throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        try "\"hooks\" = [{ name = \"x\" }]\n".write(toFile: hooksPath(home), atomically: true, encoding: .utf8)
+        #expect(installer(home).installState(for: .vibe) == .configUnreadable)
+    }
+
+    @Test
+    func `whitespace inside the command is part of the fingerprint`() throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        _ = try installer(home).install(for: .vibe, dryRun: false)
+        let edited = try read(home).replacingOccurrences(of: "release --tool vibe", with: "release--tool vibe")
+        try edited.write(toFile: hooksPath(home), atomically: true, encoding: .utf8)
+        #expect(installer(home).installState(for: .vibe) == .modifiedExternally)
+    }
+
+    @Test
+    func `reordered keys and comments are not drift`() throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        _ = try installer(home).install(for: .vibe, dryRun: false)
+        let edited = try read(home).replacingOccurrences(of: "match = \"*\"\n", with: "# keep\nmatch   =   \"*\"  # all\n")
+        try edited.write(toFile: hooksPath(home), atomically: true, encoding: .utf8)
+        #expect(installer(home).installState(for: .vibe) == .installed)
+    }
+
+    /// `tomllib` is Python 3.11+; macOS's Command Line Tools python3 is older, so skip rather than fail.
+    private func pythonHasTOMLLib() -> Bool {
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        probe.arguments = ["python3", "-I", "-c", "import tomllib"]
+        probe.standardError = FileHandle.nullDevice
+        guard (try? probe.run()) != nil else { return false }
+        probe.waitUntilExit()
+        return probe.terminationStatus == 0
+    }
+
+    @Test
     func `written file parses as toml`() throws {
+        guard pythonHasTOMLLib() else { return }
         let home = try makeHome()
         defer { try? FileManager.default.removeItem(at: home) }
         try wakatime.write(toFile: hooksPath(home), atomically: true, encoding: .utf8)

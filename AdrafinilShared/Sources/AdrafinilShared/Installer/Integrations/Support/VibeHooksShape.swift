@@ -157,10 +157,11 @@ enum VibeHooksTOML {
         let ours = Set(entries.map(\.name))
         let owned = try scan(lines, path: path).tables.filter { $0.name.map(ours.contains) ?? false }
         if owned.isEmpty { return .notInstalled }
-        // Compare key lines order- and whitespace-insensitively, so a user re-sorting the keys
-        // doesn't read as drift but a changed command or event does.
+        // Compare key lines order-insensitively, so a user re-sorting the keys doesn't read as
+        // drift but a changed command or event does. Whitespace *inside* strings still counts:
+        // `release --tool vibe` and `release--tool vibe` must differ.
         func fingerprint(_ keyLines: [String]) -> [String] {
-            keyLines.map { $0.filter { !$0.isWhitespace } }.sorted()
+            keyLines.map(structuralText).filter { !$0.isEmpty }.sorted()
         }
         let actual = owned.map { fingerprint(Array(lines[$0.lines])) }.sorted { $0.joined() < $1.joined() }
         let canonical = entries.map { fingerprint($0.rendered()) }.sorted { $0.joined() < $1.joined() }
@@ -191,7 +192,7 @@ enum VibeHooksTOML {
                     inlineHooks = (index, value == "[]")
                 }
             }
-            updateStringState(raw, &stringState)
+            advance(raw, state: &stringState)
         }
 
         if let inlineHooks, !inlineHooks.empty {
@@ -221,25 +222,32 @@ enum VibeHooksTOML {
         return key == "hooks" && (rest.isEmpty || rest.hasPrefix("#"))
     }
 
-    /// The value text of a top-level `hooks = <value>` line (comment stripped), or nil for any
-    /// other line. `hooks_dir = …` or `hooks.x = …` are different keys.
+    /// The value text of a top-level `hooks = <value>` line (comment and whitespace stripped), or
+    /// nil for any other line. The key may be bare or quoted: `"hooks" = []` is the same key.
+    /// `hooks_dir = …` or `hooks.x = …` are different keys.
     private static func topLevelHooksValue(_ trimmed: String) -> String? {
-        guard trimmed.hasPrefix("hooks") else { return nil }
-        let afterKey = trimmed.dropFirst("hooks".count).drop { $0 == " " || $0 == "\t" }
-        guard afterKey.first == "=" else { return nil }
-        var value = String(afterKey.dropFirst())
-        if let hash = value.firstIndex(of: "#") { value = String(value[..<hash]) }
-        return value.filter { !$0.isWhitespace }
+        valueAfterKey("hooks", in: trimmed).map(structuralText)
     }
 
-    /// The table's `name = "…"` (basic or literal string), or nil.
+    /// The text after `key =` when `line` assigns exactly `key` (bare, `"key"` or `'key'`), else nil.
+    private static func valueAfterKey(_ key: String, in line: String) -> String? {
+        for spelling in [key, "\"\(key)\"", "'\(key)'"] where line.hasPrefix(spelling) {
+            let after = line.dropFirst(spelling.count).drop { $0 == " " || $0 == "\t" }
+            if after.first == "=" { return String(after.dropFirst()) }
+        }
+        return nil
+    }
+
+    /// The table's `name = "…"` (basic or literal string), or nil. Lines inside a multi-line string
+    /// — a command that quotes `name = "adrafinil-acquire"` — are string content, not keys.
     private static func tableName(in lines: ArraySlice<String>) -> String? {
+        var stringState: String?
         for raw in lines.dropFirst() {
-            let trimmed = raw.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("name") else { continue }
-            let afterKey = trimmed.dropFirst("name".count).drop { $0 == " " || $0 == "\t" }
-            guard afterKey.first == "=" else { continue }
-            let value = afterKey.dropFirst().drop { $0 == " " || $0 == "\t" }
+            let isKeyLine = stringState == nil
+            advance(raw, state: &stringState)
+            guard isKeyLine,
+                  let rawValue = valueAfterKey("name", in: raw.trimmingCharacters(in: .whitespaces)) else { continue }
+            let value = rawValue.drop { $0 == " " || $0 == "\t" }
             guard let quote = value.first, quote == "\"" || quote == "'" else { return nil }
             let body = value.dropFirst()
             guard let end = body.firstIndex(of: quote) else { return nil }
@@ -248,31 +256,82 @@ enum VibeHooksTOML {
         return nil
     }
 
-    /// Tracks whether the end of `line` is inside a `"""`/`'''` multi-line string, where a leading
-    /// `[` is string content and not a table header.
-    private static func updateStringState(_ line: String, _ state: inout String?) {
-        var rest = Substring(line)
-        while true {
+    /// Advances the multi-line-string state across `line`: afterwards `state` is the `"""`/`'''`
+    /// delimiter still open at the end of the line, or nil. Comments (`# """`) and single-line
+    /// strings (`"a \""`) are skipped, so only a real multi-line opener counts — and a leading `[`
+    /// inside one is string content, not a table header.
+    private static func advance(_ line: String, state: inout String?) {
+        let chars = Array(line)
+        func matches(_ delimiter: String, at index: Int) -> Bool {
+            let d = Array(delimiter)
+            return index + d.count <= chars.count && Array(chars[index ..< index + d.count]) == d
+        }
+        var i = 0
+        while i < chars.count {
             if let open = state {
-                guard let close = rest.range(of: open) else { return }
-                rest = rest[close.upperBound...]
-                state = nil
-            } else {
-                let basic = rest.range(of: "\"\"\"")
-                let literal = rest.range(of: "'''")
-                switch (basic, literal) {
-                case (nil, nil): return
-                case let (basic?, nil): state = "\"\"\""; rest = rest[basic.upperBound...]
-                case let (nil, literal?): state = "'''"; rest = rest[literal.upperBound...]
-                case let (basic?, literal?):
-                    if basic.lowerBound < literal.lowerBound {
-                        state = "\"\"\""; rest = rest[basic.upperBound...]
-                    } else {
-                        state = "'''"; rest = rest[literal.upperBound...]
-                    }
+                if open == "\"\"\"", chars[i] == "\\" {
+                    i += 2
+                } else if matches(open, at: i) {
+                    state = nil
+                    i += 3
+                } else {
+                    i += 1
                 }
+                continue
+            }
+            switch chars[i] {
+            case "#":
+                return
+            case "\"" where matches("\"\"\"", at: i):
+                state = "\"\"\""
+                i += 3
+            case "'" where matches("'''", at: i):
+                state = "'''"
+                i += 3
+            case "\"":
+                i += 1
+                while i < chars.count, chars[i] != "\"" {
+                    i += chars[i] == "\\" ? 2 : 1
+                }
+                i += 1
+            case "'":
+                i += 1
+                while i < chars.count, chars[i] != "'" {
+                    i += 1
+                }
+                i += 1
+            default:
+                i += 1
             }
         }
+    }
+
+    /// `line` without a trailing comment and without whitespace outside strings: a stable form for
+    /// comparing key lines, where whitespace inside a string (`release --tool vibe`) still matters.
+    static func structuralText(_ line: String) -> String {
+        var out = ""
+        var quote: Character?
+        var escaped = false
+        for ch in line {
+            if let q = quote {
+                out.append(ch)
+                if escaped {
+                    escaped = false
+                } else if ch == "\\", q == "\"" {
+                    escaped = true
+                } else if ch == q {
+                    quote = nil
+                }
+            } else if ch == "#" {
+                break
+            } else if ch == "\"" || ch == "'" {
+                quote = ch
+                out.append(ch)
+            } else if !ch.isWhitespace {
+                out.append(ch)
+            }
+        }
+        return out
     }
 
     // MARK: Line helpers
