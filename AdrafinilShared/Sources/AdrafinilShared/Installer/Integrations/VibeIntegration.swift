@@ -11,7 +11,8 @@ import Foundation
 ///    `pre_llm`/`post_llm` pair fires around every model call, which would churn). The payload is one
 ///    JSON object on stdin carrying `session_id`, which the CLI reads, so acquire→release brackets
 ///    each turn on an id-keyed idempotent hold, like Claude Code. Sub-agents inherit the hook config
-///    and run under their own `session_id`, so each holds and releases independently.
+///    and run under their own `session_id`, so the turn hooks use `match = "main"`: with `"*"` each
+///    sub-agent turn took its own hold and none was seen releasing in a live check.
 /// 3. **Event is `post_tool`, never `after_tool`.** Older third-party Vibe integrations still use the
 ///    removed name; this one doesn't hook tool events at all.
 /// 4. **stdout is a control channel.** Vibe parses a JSON object printed on exit 0 as a decision
@@ -41,6 +42,11 @@ struct VibeIntegration: AgentIntegration {
     /// Hook timeout, seconds. The CLI answers in milliseconds; Vibe's default is 60 and an overrun
     /// kills the process tree, so anything slow should fail fast instead.
     static let hookTimeoutSeconds = 10.0
+
+    /// `match` for the turn hooks. Live check: with `"*"`, sub-agent turns fired `pre_agent` under
+    /// new session ids every few seconds and none was observed releasing. `"main"` is the filter
+    /// other Vibe hook integrations use to target only the top-level agent.
+    static let turnMatch = "main"
 
     func isDetected(_ ctx: HookContext) -> Bool {
         if FileManager.default.fileExists(atPath: "\(ctx.homeRoot)/.vibe") { return true }
@@ -79,6 +85,7 @@ struct VibeIntegration: AgentIntegration {
                     command: acquire,
                     timeoutSeconds: Self.hookTimeoutSeconds,
                     description: "Adrafinil: keep the Mac awake while Vibe is working",
+                    match: Self.turnMatch,
                 ),
                 .init(
                     name: "adrafinil-release",
@@ -86,6 +93,7 @@ struct VibeIntegration: AgentIntegration {
                     command: release,
                     timeoutSeconds: Self.hookTimeoutSeconds,
                     description: "Adrafinil: let the Mac sleep when the turn ends",
+                    match: Self.turnMatch,
                 ),
                 .init(
                     name: "adrafinil-session-end",

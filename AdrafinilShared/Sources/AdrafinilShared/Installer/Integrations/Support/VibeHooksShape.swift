@@ -20,6 +20,9 @@ struct VibeHooksShape {
         let command: String
         let timeoutSeconds: Double
         let description: String
+        /// Vibe's `match` filter. `"main"` restricts a turn hook to the top-level agent: with `"*"`
+        /// every sub-agent turn fires it too, under a fresh `session_id`, and each leaks a hold.
+        var match: String = "*"
 
         /// The table as `hooks.toml` text. Deliberately never sets `strict`: Vibe rejects it on
         /// `post_agent`, `notification` and the `session_*`/`pre_*` events, and a hook that fails
@@ -30,7 +33,7 @@ struct VibeHooksShape {
                 "name = \(VibeHooksTOML.basicString(name))",
                 "type = \(VibeHooksTOML.basicString(type))",
                 "command = \(VibeHooksTOML.basicString(command))",
-                "match = \"*\"",
+                "match = \(VibeHooksTOML.basicString(match))",
                 "timeout = \(timeoutSeconds)",
                 "description = \(VibeHooksTOML.basicString(description))",
             ]

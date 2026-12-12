@@ -221,6 +221,17 @@ struct VibeIntegrationTests {
         #expect(installer(home).installState(for: .vibe) == .installed)
     }
 
+    @Test
+    func `turn hooks only match the main agent`() throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        _ = try installer(home).install(for: .vibe, dryRun: false)
+        let text = try read(home)
+        // pre_agent and post_agent are filtered to the top-level agent so sub-agents don't each take a hold.
+        #expect(text.components(separatedBy: "match = \"main\"").count - 1 == 2)
+        #expect(text.components(separatedBy: "match = \"*\"").count - 1 == 1)
+    }
+
     /// `tomllib` is Python 3.11+; macOS's Command Line Tools python3 is older, so skip rather than fail.
     private func pythonHasTOMLLib() -> Bool {
         let probe = Process()
