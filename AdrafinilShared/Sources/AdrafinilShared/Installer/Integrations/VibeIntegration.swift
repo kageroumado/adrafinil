@@ -84,7 +84,7 @@ struct VibeIntegration: AgentIntegration {
                     type: "pre_agent",
                     command: acquire,
                     timeoutSeconds: Self.hookTimeoutSeconds,
-                    description: "Adrafinil: keep the Mac awake while Vibe is working",
+                    description: "Adrafinil: keep the Mac awake while Mistral Vibe is working",
                     match: Self.turnMatch,
                 ),
                 .init(
