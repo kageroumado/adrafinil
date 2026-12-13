@@ -52,7 +52,7 @@ struct VibeHooksShape {
             return HookInstaller.InstallResult(summary: "already installed", diff: "(unchanged)")
         }
         if !dryRun { try write(after, replacing: before) }
-        return HookInstaller.InstallResult(summary: "installed Vibe hooks", diff: Self.diff(before: before ?? "", after: after))
+        return HookInstaller.InstallResult(summary: "installed Mistral Vibe hooks", diff: Self.diff(before: before ?? "", after: after))
     }
 
     func uninstall(dryRun: Bool) throws -> HookInstaller.InstallResult {
@@ -64,7 +64,7 @@ struct VibeHooksShape {
             return HookInstaller.InstallResult(summary: "nothing to remove", diff: "(unchanged)")
         }
         if !dryRun { try write(after, replacing: before) }
-        return HookInstaller.InstallResult(summary: "removed Vibe hooks", diff: Self.diff(before: before, after: after))
+        return HookInstaller.InstallResult(summary: "removed Mistral Vibe hooks", diff: Self.diff(before: before, after: after))
     }
 
     func installState() -> HookInstallState {
