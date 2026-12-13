@@ -119,6 +119,7 @@ enum VibeHooksTOML {
     /// `content` with `entries` present exactly once each: our existing tables are rewritten in
     /// place (the first keeps its position, any extras are dropped), and missing ones are appended.
     static func installing(_ entries: [VibeHooksShape.Entry], into content: String, path: String) throws -> String {
+        let eol = lineEnding(of: content)
         var lines = splitLines(content)
         let scan = try scan(lines, path: path)
         let ours = Set(entries.map(\.name))
@@ -141,17 +142,18 @@ enum VibeHooksTOML {
             if let last = lines.last, !last.trimmingCharacters(in: .whitespaces).isEmpty { lines.append("") }
             lines.append(contentsOf: block)
         }
-        return joinLines(lines)
+        return joinLines(lines, eol: eol)
     }
 
     /// `content` without any table named in `names`, plus the blank lines that set each one apart.
     static func removing(names: Set<String>, from content: String, path: String) throws -> String {
+        let eol = lineEnding(of: content)
         var lines = splitLines(content)
         let owned = try scan(lines, path: path).tables.filter { $0.name.map(names.contains) ?? false }
         for table in owned.reversed() {
             removeTable(table, from: &lines)
         }
-        return joinLines(lines)
+        return joinLines(lines, eol: eol)
     }
 
     /// Install state: `.installed` when our tables are exactly what `install` would write.
@@ -356,14 +358,26 @@ enum VibeHooksTOML {
         lines.removeSubrange(start ..< table.lines.upperBound)
     }
 
+    /// The line ending the document uses. A CRLF file is rewritten with CRLF, so the user's bytes
+    /// outside our tables come back unchanged. A file with any CRLF is treated as CRLF throughout.
+    private static func lineEnding(of content: String) -> String {
+        content.contains("\r\n") ? "\r\n" : "\n"
+    }
+
+    /// The document's lines without their terminators. `components(separatedBy:)` splits on the
+    /// `\n` inside a CRLF pair, which leaves a trailing `\r` on each line; that `\r` is stripped
+    /// here so headers and keys match. (`split(separator:)` would not work: Swift treats `\r\n`
+    /// as one `Character`.)
     private static func splitLines(_ content: String) -> [String] {
-        var lines = content.components(separatedBy: "\n")
+        var lines = content.components(separatedBy: "\n").map { line in
+            line.hasSuffix("\r") ? String(line.dropLast()) : line
+        }
         if lines.last == "" { lines.removeLast() }
         return lines
     }
 
-    private static func joinLines(_ lines: [String]) -> String {
-        lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
+    private static func joinLines(_ lines: [String], eol: String) -> String {
+        lines.isEmpty ? "" : lines.joined(separator: eol) + eol
     }
 
     /// `text` as a TOML basic string.

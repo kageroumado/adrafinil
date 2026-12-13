@@ -97,6 +97,26 @@ struct VibeIntegrationTests {
     }
 
     @Test
+    func `crlf hooks toml is recognised, reinstalled in place and removed byte for byte`() throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let crlf = wakatime.replacingOccurrences(of: "\n", with: "\r\n")
+        try crlf.write(toFile: hooksPath(home), atomically: true, encoding: .utf8)
+        _ = try installer(home).install(for: .vibe, dryRun: false)
+        let installed = try read(home)
+        #expect(installed.hasPrefix(crlf))
+        #expect(!installed.replacingOccurrences(of: "\r\n", with: "").contains("\n"))
+        #expect(installed.components(separatedBy: "name = \"adrafinil-acquire\"").count == 2)
+        #expect(installer(home).installState(for: .vibe) == .installed)
+        // A second install must see its own tables; a missed header would append a duplicate set.
+        #expect(try installer(home).install(for: .vibe, dryRun: false).summary == "already installed")
+        #expect(try read(home) == installed)
+        try installer(home).uninstall(for: .vibe)
+        #expect(try read(home) == crlf)
+        #expect(installer(home).installState(for: .vibe) == .notInstalled)
+    }
+
+    @Test
     func `reinstall replaces our tables in place without touching neighbours`() throws {
         let home = try makeHome()
         defer { try? FileManager.default.removeItem(at: home) }
