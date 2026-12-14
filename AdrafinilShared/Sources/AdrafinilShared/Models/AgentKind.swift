@@ -13,6 +13,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
     case openCode = "opencode"
     case cline
     case pi
+    case vibe
 
     public var displayName: String {
         switch self {
@@ -27,6 +28,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         case .openCode: "OpenCode"
         case .cline: "Cline"
         case .pi: "Pi"
+        case .vibe: "Mistral Vibe"
         }
     }
 
@@ -62,6 +64,10 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         // `pi` runs as a Node process (argv0 often "node"), so the sniffer rarely matches it —
         // the TS extension hook is the real integration; this is a weak best-effort fallback.
         case .pi: ["pi"]
+        // `vibe` is the CLI (pip/uv install), `vibe-acp` its ACP server, and `vibe-app-server` the
+        // agent backend bundled in Vibe Desktop (`Vibe.app/Contents/Resources/bin`). Matching the
+        // backend rather than the Electron shell keeps holds off the UI process tree.
+        case .vibe: ["vibe", "vibe-acp", "vibe-app-server"]
         }
     }
 
@@ -196,7 +202,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
     /// Integration tier: 1 = full hooks, 2 = partial/wrapper/plugin needed.
     public var tier: Int {
         switch self {
-        case .claudeCode, .codex, .cursor, .geminiCLI, .devin, .antigravity: 1
+        case .claudeCode, .codex, .cursor, .geminiCLI, .devin, .antigravity, .vibe: 1
         case .aider, .hermes, .openCode, .cline, .pi: 2
         }
     }

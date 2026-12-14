@@ -172,6 +172,7 @@ enum AgentIntegrations {
         case .hermes: HermesIntegration()
         case .openCode: OpenCodeIntegration()
         case .pi: PiIntegration()
+        case .vibe: VibeIntegration()
         }
     }
 }

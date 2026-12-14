@@ -19,7 +19,7 @@ struct AgentKindTests {
 
     @Test
     func `tier classification covers all agents`() {
-        let tier1: Set<AgentKind> = [.claudeCode, .codex, .cursor, .geminiCLI, .devin, .antigravity]
+        let tier1: Set<AgentKind> = [.claudeCode, .codex, .cursor, .geminiCLI, .devin, .antigravity, .vibe]
         let tier2: Set<AgentKind> = [.aider, .hermes, .openCode, .cline, .pi]
         #expect(tier1.union(tier2) == Set(AgentKind.allCases))
         for k in tier1 {
