@@ -104,6 +104,7 @@ final class Daemon {
             let outcome = RestoreFilter.partition(
                 restored.assertions,
                 bootTime: RestoreFilter.systemBootTime(),
+                argvOf: { ProcessResolver.arguments(of: $0) },
                 pathOf: { ProcessResolver.path(of: $0) },
             )
             if !outcome.dropped.isEmpty {
