@@ -90,11 +90,17 @@ struct AgentKindTests {
         // The ACP and app-server console scripts are Python-hosted too.
         #expect(AgentKind.argvIsVibe(["python", "/Users/u/.local/bin/vibe-acp"]))
         #expect(AgentKind.argvIsVibe(["python", "/Users/u/.local/bin/vibe-app-server"]))
+        // Basename comparison: an argument that *is* a path ending in `vibe` matches (accepted
+        // weakness, same as `argvIsPi`'s bare-`pi` pattern — the walk only runs for `--tool vibe`).
+        #expect(AgentKind.argvIsVibe(["python", "/Users/u/src/vibe"]))
     }
 
     @Test
     func `argv rejects non-vibe python processes`() {
-        // Only a launcher basename matches — a project directory merely named `vibe` does not.
+        // Only a launcher basename matches — a path merely *containing* `vibe` does not. (An argv
+        // element that *is* a path ending in `/vibe` still matches — the same weakness
+        // `argvIsPi`'s bare-`pi` pattern has; that's accepted because the walk only runs for
+        // `--tool vibe` invocations.)
         #expect(!AgentKind.argvIsVibe(["python", "/Users/u/src/vibe/serve.py"]))
         #expect(!AgentKind.argvIsVibe(["python", "/usr/local/bin/vibecoding"]))
         // argv[0] is the interpreter and never consulted; a native Vibe binary is matched by the
