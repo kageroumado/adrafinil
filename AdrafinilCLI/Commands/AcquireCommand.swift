@@ -25,12 +25,14 @@ enum AcquireCommand {
     ///    getppid() is the shell (/bin/sh) that runs the hook command — it exits as soon as
     ///    adrafinil returns, so the walk continues to the first ancestor whose binary name matches
     ///    a known agent.
-    /// 3. For Pi only: an argv-based walk, authorized by the `AI_AGENT=pi`/`PI_CODING_AGENT=true`
-    ///    markers Pi sets in its own environment (and this CLI therefore inherits). Covers an
-    ///    installed extension that predates `--pid`: a Node-hosted Pi's executable path is Node's,
-    ///    so step 2 returns -1 and the hold had no PID for the dead-process and CPU-idle nets
-    ///    (issue #26). The marker gate keeps the walk from binding an arbitrary Node ancestor of a
-    ///    non-Pi invocation.
+    /// 3. For Pi and Mistral Vibe: an argv-based walk, because both can run under a generic
+    ///    interpreter (Node for Pi, Python for a `uv tool install`ed Vibe CLI) whose executable
+    ///    path reveals nothing, so step 2 returns -1 and the hold would have no PID for the
+    ///    dead-process and CPU-idle nets. Pi's walk is authorized by the `AI_AGENT=pi`/
+    ///    `PI_CODING_AGENT=true` markers Pi sets in its own environment (and this CLI therefore
+    ///    inherits), covering an installed extension that predates `--pid` (issue #26); the marker
+    ///    gate keeps the walk from binding an arbitrary Node ancestor of a non-Pi invocation.
+    ///    Vibe's hook command already names `--tool vibe`, so no env marker is involved.
     ///
     /// Returns `-1` when nothing resolves — the daemon then must not process-watch (safer than
     /// watching the wrong PID).
@@ -43,6 +45,9 @@ enum AcquireCommand {
         if walked > 0 { return walked }
         if tool == AgentKind.pi.rawValue, AgentKind.environmentMarksPi(ProcessInfo.processInfo.environment) {
             return ProcessResolver.owningAgentPID(argvMatches: AgentKind.argvIsPi(_:))
+        }
+        if tool == AgentKind.vibe.rawValue {
+            return ProcessResolver.owningAgentPID(argvMatches: AgentKind.argvIsVibe(_:))
         }
         return -1
     }

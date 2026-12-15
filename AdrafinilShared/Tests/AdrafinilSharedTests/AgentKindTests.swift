@@ -76,6 +76,35 @@ struct AgentKindTests {
     }
 
     @Test
+    func `argv identifies python-hosted vibe launchers`() {
+        // uv tool install: the console script's shebang runs the tool venv's Python interpreter.
+        #expect(AgentKind.argvIsVibe([
+            "/Users/u/.local/share/uv/tools/mistral-vibe/bin/python",
+            "/Users/u/.local/bin/vibe",
+        ]))
+        #expect(AgentKind.argvIsVibe([
+            "/Users/u/.local/share/uv/python/cpython-3.14.0-macos-aarch64-none/bin/python3.14",
+            "/Users/u/.local/share/uv/tool-bin/vibe",
+            "--continue",
+        ]))
+        // The ACP and app-server console scripts are Python-hosted too.
+        #expect(AgentKind.argvIsVibe(["python", "/Users/u/.local/bin/vibe-acp"]))
+        #expect(AgentKind.argvIsVibe(["python", "/Users/u/.local/bin/vibe-app-server"]))
+    }
+
+    @Test
+    func `argv rejects non-vibe python processes`() {
+        // Only a launcher basename matches — a project directory merely named `vibe` does not.
+        #expect(!AgentKind.argvIsVibe(["python", "/Users/u/src/vibe/serve.py"]))
+        #expect(!AgentKind.argvIsVibe(["python", "/usr/local/bin/vibecoding"]))
+        // argv[0] is the interpreter and never consulted; a native Vibe binary is matched by the
+        // executable-path walk instead.
+        #expect(!AgentKind.argvIsVibe(["vibe"]))
+        #expect(!AgentKind.argvIsVibe(["python"]))
+        #expect(!AgentKind.argvIsVibe([]))
+    }
+
+    @Test
     func `aider and cline are tier 2`() {
         #expect(AgentKind.aider.tier == 2)
         #expect(AgentKind.cline.tier == 2)
