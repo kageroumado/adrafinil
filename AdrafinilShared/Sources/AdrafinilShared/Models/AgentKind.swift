@@ -176,6 +176,16 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Whether an argument vector identifies a Python-hosted Mistral Vibe process. `uv tool
+    /// install` (and pip/pipx) installs `vibe` as a console-script launcher whose shebang runs a
+    /// Python interpreter, so the executable path is the interpreter's and only argv reveals the
+    /// agent (`python <…>/bin/vibe …`). Matches any of Vibe's launcher names after argv[0] — a
+    /// native Vibe binary is matched by the executable-path walk instead.
+    public static func argvIsVibe(_ argv: [String]) -> Bool {
+        let names = Set(AgentKind.vibe.binaryNames)
+        return argv.dropFirst().contains { names.contains(($0 as NSString).lastPathComponent) }
+    }
+
     /// For an agent that runs as a single long-lived **shared process** (a gateway/daemon)
     /// multiplexing many logical sessions — rather than one process per session — this is the path,
     /// relative to the user's home, of the pid-file that process writes. `nil` for the normal

@@ -62,6 +62,49 @@ struct RestoreFilterTests {
     }
 
     @Test
+    func `interpreter-hosted assertions are restored when argv identifies the agent`() {
+        let boot = Date().addingTimeInterval(-100)
+        let now = Date()
+        let vibe = Assertion(key: "vibe:s1", tool: "vibe", pid: 500, processName: "vibe", acquiredAt: now)
+        let vibeOutcome = RestoreFilter.partition(
+            [vibe],
+            bootTime: boot,
+            argvOf: { _ in
+                [
+                    "/Users/u/.local/share/uv/tools/mistral-vibe/bin/python",
+                    "/Users/u/.local/bin/vibe",
+                ]
+            },
+        ) { _ in "/Users/u/.local/share/uv/python/cpython-3.14.0-macos-aarch64-none/bin/python3.14" }
+        #expect(vibeOutcome.kept.map(\.key) == ["vibe:s1"])
+
+        let pi = Assertion(key: "pi:s2", tool: "pi", pid: 501, processName: "pi", acquiredAt: now)
+        let piOutcome = RestoreFilter.partition(
+            [pi],
+            bootTime: boot,
+            argvOf: { _ in ["node", "/opt/homebrew/bin/pi"] },
+        ) { _ in "/opt/homebrew/bin/node" }
+        #expect(piOutcome.kept.map(\.key) == ["pi:s2"])
+    }
+
+    @Test
+    func `interpreter-hosted assertions are dropped when the pid is unrelated`() {
+        let boot = Date().addingTimeInterval(-100)
+        let vibe = Assertion(key: "vibe:s1", tool: "vibe", pid: 500, processName: "vibe", acquiredAt: Date())
+        let outcome = RestoreFilter.partition(
+            [vibe],
+            bootTime: boot,
+            argvOf: { _ in ["/usr/bin/python3", "/Users/u/src/vibe/serve.py"] },
+        ) { _ in "/usr/bin/python3" }
+        #expect(outcome.kept.isEmpty)
+        #expect(outcome.dropped.map(\.key) == ["vibe:s1"])
+
+        // Missing argv is not evidence of a match.
+        let noArgv = RestoreFilter.partition([vibe], bootTime: boot, argvOf: { _ in nil }) { _ in "/usr/bin/python3" }
+        #expect(noArgv.kept.isEmpty)
+    }
+
+    @Test
     func `name matching tolerates tool labels and versioned install paths`() {
         // Stored names are tool labels, not necessarily executable basenames.
         #expect(RestoreFilter.executablePlausiblyMatches(

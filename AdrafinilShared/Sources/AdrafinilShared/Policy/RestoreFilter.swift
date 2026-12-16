@@ -18,10 +18,14 @@ public enum RestoreFilter {
     /// - Parameters:
     ///   - bootTime: kernel boot time; nil skips the reboot check (fail-open: the PID checks
     ///     still apply).
+    ///   - argvOf: argument vector for a live PID, nil when it can't be read. Used as a fallback
+    ///     for interpreter-hosted agents (Pi under Node, Vibe under Python), whose executable path
+    ///     is the interpreter's and doesn't match the agent name.
     ///   - pathOf: executable path for a live PID, nil when the process is gone.
     public static func partition(
         _ restored: [Assertion],
         bootTime: Date?,
+        argvOf: (pid_t) -> [String]? = { _ in nil },
         pathOf: (pid_t) -> String?,
     ) -> Outcome {
         var kept: [Assertion] = []
@@ -32,8 +36,12 @@ public enum RestoreFilter {
                 continue
             }
             if assertion.pid > 0 {
-                guard let path = pathOf(assertion.pid),
-                      executablePlausiblyMatches(storedName: assertion.processName, currentPath: path) else {
+                guard let path = pathOf(assertion.pid) else {
+                    dropped.append(assertion)
+                    continue
+                }
+                if !executablePlausiblyMatches(storedName: assertion.processName, currentPath: path),
+                   !(argvOf(assertion.pid).map { argvPlausiblyMatches(storedName: assertion.processName, argv: $0) } ?? false) {
                     dropped.append(assertion)
                     continue
                 }
@@ -67,6 +75,18 @@ public enum RestoreFilter {
             let c = component.lowercased()
             guard c.count >= 3 else { return false }
             return stored.contains(c) || c.contains(stored)
+        }
+    }
+
+    /// Whether a live process's argv identifies the known interpreter-hosted agent the assertion
+    /// was stored for. Mirrors the CLI's owning-PID argv fallbacks so a restored hold survives a
+    /// daemon restart even when the executable path is the generic interpreter.
+    static func argvPlausiblyMatches(storedName: String, argv: [String]) -> Bool {
+        guard let kind = AgentKind(rawValue: storedName) else { return false }
+        switch kind {
+        case .pi: return AgentKind.argvIsPi(argv)
+        case .vibe: return AgentKind.argvIsVibe(argv)
+        default: return false
         }
     }
 
