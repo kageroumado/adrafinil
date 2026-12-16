@@ -8,7 +8,8 @@ import Foundation
 /// busy system process, which the CPU-idle sweep then reads as "agent working" and pins
 /// `disablesleep` for up to the 24-hour backstop (the bag-cook scenario the cutouts exist to
 /// prevent). So a restored assertion is kept only when it was acquired during the current boot
-/// AND its PID still resolves to a plausibly-matching executable.
+/// AND its PID still resolves to a plausibly-matching executable, or, for an interpreter-hosted
+/// agent (Pi under Node, Vibe under Python), to an argv that names the agent.
 public enum RestoreFilter {
     public struct Outcome {
         public let kept: [Assertion]

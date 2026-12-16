@@ -29,7 +29,7 @@ public enum ProcessResolver {
     }
 
     /// Walks up the parent chain matching ancestors by *argument vector* rather than executable
-    /// path — for interpreter-hosted agents (Pi under Node), where the executable path is the
+    /// path — for interpreter-hosted agents (Pi under Node, Vibe under Python), where the executable path is the
     /// interpreter's and only argv reveals the agent. Same contract as
     /// `owningAgentPID(binaryNames:)`: the matched ancestor's PID, or `-1` if none matches (the
     /// daemon then must not process-watch). An ancestor whose argv can't be read (permission) is

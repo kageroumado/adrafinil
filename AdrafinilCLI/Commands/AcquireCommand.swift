@@ -32,7 +32,9 @@ enum AcquireCommand {
     ///    `PI_CODING_AGENT=true` markers Pi sets in its own environment (and this CLI therefore
     ///    inherits), covering an installed extension that predates `--pid` (issue #26); the marker
     ///    gate keeps the walk from binding an arbitrary Node ancestor of a non-Pi invocation.
-    ///    Vibe's hook command already names `--tool vibe`, so no env marker is involved.
+    ///    Vibe's walk checks no environment marker, so a hand-typed
+    ///    `adrafinil acquire --tool vibe` can bind any ancestor with a `vibe` argument (an editor
+    ///    opened on `~/src/vibe`), and that hold still ends on its TTL.
     ///
     /// Returns `-1` when nothing resolves — the daemon then must not process-watch (safer than
     /// watching the wrong PID).
