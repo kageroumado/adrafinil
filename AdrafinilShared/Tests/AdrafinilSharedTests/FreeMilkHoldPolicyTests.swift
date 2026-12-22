@@ -39,7 +39,7 @@ struct FreeMilkHoldPolicyTests {
     @Test
     func `held working session refreshes and idle session releases`() {
         var policy = FreeMilkHoldPolicy()
-        let held: Set<String> = ["free-milk:chat-a"]
+        let held: Set = ["free-milk:chat-a"]
         #expect(labels(policy.evaluate(sessions: [working], held: held, disabled: false, pid: 42, now: now))
             == ["refresh:free-milk:chat-a"])
         #expect(labels(policy.evaluate(sessions: [idle], held: held, disabled: false, pid: 42, now: now))
@@ -49,7 +49,7 @@ struct FreeMilkHoldPolicyTests {
     @Test
     func `disabled tracking releases holds and acquires nothing`() {
         var policy = FreeMilkHoldPolicy()
-        let held: Set<String> = ["free-milk:chat-a"]
+        let held: Set = ["free-milk:chat-a"]
         #expect(labels(policy.evaluate(sessions: [working], held: held, disabled: true, pid: 42, now: now))
             == ["release:free-milk:chat-a"])
         #expect(policy.evaluate(sessions: [working], held: [], disabled: true, pid: 42, now: now).isEmpty)
@@ -58,7 +58,7 @@ struct FreeMilkHoldPolicyTests {
     @Test
     func `a missing FreeMilk process releases held holds and acquires nothing`() {
         var policy = FreeMilkHoldPolicy()
-        let held: Set<String> = ["free-milk:chat-a"]
+        let held: Set = ["free-milk:chat-a"]
         #expect(labels(policy.evaluate(sessions: [working], held: held, disabled: false, pid: -1, now: now))
             == ["release:free-milk:chat-a"])
         #expect(policy.evaluate(sessions: [working], held: [], disabled: false, pid: -1, now: now).isEmpty)

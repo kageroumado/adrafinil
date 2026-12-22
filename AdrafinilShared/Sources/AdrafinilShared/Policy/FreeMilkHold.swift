@@ -106,10 +106,12 @@ public struct FreeMilkHoldPolicy: Sendable {
     }
 }
 
-extension FreeMilkHoldPolicy {
+public extension FreeMilkHoldPolicy {
     /// Records a key the user released while its chat is still working. `evaluate` keeps it
     /// suppressed until that chat goes idle.
-    public mutating func suppress(keys: [String]) {
-        for key in keys { suppress(key: key) }
+    mutating func suppress(keys: [String]) {
+        for key in keys {
+            suppress(key: key)
+        }
     }
 }
