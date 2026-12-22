@@ -28,6 +28,7 @@ final class Daemon {
     let processWatcher = ProcessWatcher()
     let idleMonitor = IdleMonitor()
     let sessionStatusMonitor = SessionStatusMonitor()
+    let freeMilkMonitor = FreeMilkMonitor()
     let thermalMonitor = ThermalMonitor()
     let batteryMonitor = BatteryMonitor()
     let chimePlayer = ChimePlayer()
@@ -302,6 +303,11 @@ final class Daemon {
            let pid = key.split(separator: ":").last.flatMap({ pid_t($0) }) {
             sniffSuppressedPids.insert(pid)
         }
+        // A FreeMilk hold the user releases stays released while its chat still works; the
+        // monitor suppresses it until the chat goes idle so it does not re-acquire seconds later.
+        if existed, FreeMilkHold.isKey(key) {
+            freeMilkMonitor.suppress(key: key)
+        }
         if existed {
             let count = await registry.snapshot().count
             log.notice("release key='\(key, privacy: .public)' existed=true -> \(count, privacy: .public) active")
@@ -316,6 +322,10 @@ final class Daemon {
     func handleForceReleaseAll() async {
         lastReleaseCause = .userAction
         powerAdapterHoldSuppressed = true
+        // A FreeMilk chat may still be working, so its monitor would otherwise re-acquire the
+        // hold on its next sweep; suppress the live keys until their chats go idle.
+        let freeMilkKeys = await registry.snapshot().map(\.key).filter(FreeMilkHold.isKey)
+        freeMilkMonitor.suppress(keys: freeMilkKeys)
         await registry.removeAll()
         await persistAndSync(event: .released)
         // Push the unblock to the helper synchronously (rather than only via the edge-triggered
@@ -564,6 +574,7 @@ final class Daemon {
         wireProcessWatcher()
         wireIdleMonitor()
         wireSessionStatusMonitor()
+        wireFreeMilkMonitor()
         wireThermalMonitor()
         wireBatteryMonitor()
     }
@@ -678,6 +689,27 @@ final class Daemon {
         sessionStatusMonitor.policy = settings.agentWaitingPolicy
         sessionStatusMonitor.graceSeconds = TimeInterval(settings.agentWaitingGraceMinutes * 60)
         sessionStatusMonitor.start()
+    }
+
+    private func wireFreeMilkMonitor() {
+        freeMilkMonitor.assertionSource = { [weak self] in
+            await self?.registry.snapshot() ?? []
+        }
+        freeMilkMonitor.onAcquire = { [weak self] assertion in
+            _ = await self?.handleAcquire(assertion)
+        }
+        freeMilkMonitor.onRelease = { [weak self] key in
+            guard let self else { return }
+            // The turn finished — with the lid closed this is the work-complete cue.
+            self.lastReleaseCause = .workComplete
+            if await self.registry.release(key: key) {
+                await self.persistAndSync(event: .released)
+            }
+        }
+        freeMilkMonitor.onRefresh = { [weak self] key in
+            await self?.registry.touch(key: key)
+        }
+        freeMilkMonitor.start()
     }
 
     /// Executes one session-status sweep's decisions (see `SessionWaitEvaluator.Action`). TTL and

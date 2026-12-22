@@ -14,6 +14,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
     case cline
     case pi
     case vibe
+    case freeMilk = "free-milk"
 
     public var displayName: String {
         switch self {
@@ -29,6 +30,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         case .cline: "Cline"
         case .pi: "Pi"
         case .vibe: "Mistral Vibe"
+        case .freeMilk: "FreeMilk"
         }
     }
 
@@ -68,6 +70,9 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         // agent backend bundled in Vibe Desktop (`Vibe.app/Contents/Resources/bin`). Matching the
         // backend rather than the Electron shell keeps holds off the UI process tree.
         case .vibe: ["vibe", "vibe-acp", "vibe-app-server"]
+        // FreeMilk runs its agent in-process in the FreeMilk app (`ai.milq.mobile`), whose binary
+        // is `FreeMilk`. It has no hooks: the daemon watches its chat state files directly.
+        case .freeMilk: ["FreeMilk"]
         }
     }
 
@@ -213,7 +218,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
     public var tier: Int {
         switch self {
         case .claudeCode, .codex, .cursor, .geminiCLI, .devin, .antigravity, .vibe: 1
-        case .aider, .hermes, .openCode, .cline, .pi: 2
+        case .aider, .hermes, .openCode, .cline, .pi, .freeMilk: 2
         }
     }
 }
