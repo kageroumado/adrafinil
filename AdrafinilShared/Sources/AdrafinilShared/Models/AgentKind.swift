@@ -214,6 +214,13 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         gatewayPIDFileRelativePath != nil
     }
 
+    /// Whether the process sweep may auto-acquire for this agent just because its process is
+    /// running. False when the process outlives the work: gateway agents run around the clock, and
+    /// FreeMilk is a GUI app whose chat state files (`FreeMilkMonitor`) say when it is working.
+    public var isSniffable: Bool {
+        !isGatewayScoped && self != .freeMilk
+    }
+
     /// Integration tier: 1 = full hooks, 2 = partial/wrapper/plugin needed.
     public var tier: Int {
         switch self {

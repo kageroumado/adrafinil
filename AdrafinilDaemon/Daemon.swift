@@ -880,11 +880,11 @@ final class Daemon {
         let watchedPids = Set(snapshot.map(\.pid))
         sniffSuppressedPids = sniffSuppressedPids.filter { kill($0, 0) == 0 || errno == EPERM }
 
-        // Name/path match only — gateway agents (argv-matched) are deliberately not sniff-acquired.
+        // Name/path match only, and only sniffable agents (see `AgentKind.isSniffable`).
         var agents: [pid_t: (name: String, kind: AgentKind)] = [:]
         for proc in ProcessResolver.runningProcesses() {
             guard let kind = AgentKind.forRunningProcess(name: proc.name, path: proc.path),
-                  !kind.isGatewayScoped else { continue }
+                  kind.isSniffable else { continue }
             agents[proc.pid] = (proc.name, kind)
         }
         // A same-kind ancestor/descendant pair (e.g. Devin's `devin` wrapper and its `devin acp`

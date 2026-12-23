@@ -309,4 +309,12 @@ struct AgentKindTests {
         #expect(Set(AgentKind.argvMatchedAgents) == Set(AgentKind.allCases.filter { $0.argvMarkers != nil }))
         #expect(AgentKind.argvMatchedAgents.contains(.hermes))
     }
+
+    @Test
+    func `gateway agents and FreeMilk are never sniff acquired`() {
+        // FreeMilk's GUI stays open with every chat idle; only its state files say it is working.
+        #expect(!AgentKind.freeMilk.isSniffable)
+        #expect(!AgentKind.hermes.isSniffable)
+        #expect(AgentKind.claudeCode.isSniffable)
+    }
 }
