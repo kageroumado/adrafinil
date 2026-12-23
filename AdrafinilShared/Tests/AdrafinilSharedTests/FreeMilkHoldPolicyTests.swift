@@ -12,7 +12,7 @@ struct FreeMilkHoldPolicyTests {
         actions.map { action in
             switch action {
             case let .acquire(session, _): "acquire:\(FreeMilkHold.key(for: session.id))"
-            case let .release(key): "release:\(key)"
+            case let .release(key, cause): "release:\(key):\(cause.rawValue)"
             case let .refresh(key): "refresh:\(key)"
             }
         }
@@ -43,7 +43,7 @@ struct FreeMilkHoldPolicyTests {
         #expect(labels(policy.evaluate(sessions: [working], held: held, disabled: false, pid: 42, now: now))
             == ["refresh:free-milk:chat-a"])
         #expect(labels(policy.evaluate(sessions: [idle], held: held, disabled: false, pid: 42, now: now))
-            == ["release:free-milk:chat-a"])
+            == ["release:free-milk:chat-a:workComplete"])
     }
 
     @Test
@@ -51,7 +51,7 @@ struct FreeMilkHoldPolicyTests {
         var policy = FreeMilkHoldPolicy()
         let held: Set = ["free-milk:chat-a"]
         #expect(labels(policy.evaluate(sessions: [working], held: held, disabled: true, pid: 42, now: now))
-            == ["release:free-milk:chat-a"])
+            == ["release:free-milk:chat-a:userAction"])
         #expect(policy.evaluate(sessions: [working], held: [], disabled: true, pid: 42, now: now).isEmpty)
     }
 
@@ -60,7 +60,7 @@ struct FreeMilkHoldPolicyTests {
         var policy = FreeMilkHoldPolicy()
         let held: Set = ["free-milk:chat-a"]
         #expect(labels(policy.evaluate(sessions: [working], held: held, disabled: false, pid: -1, now: now))
-            == ["release:free-milk:chat-a"])
+            == ["release:free-milk:chat-a:userAction"])
         #expect(policy.evaluate(sessions: [working], held: [], disabled: false, pid: -1, now: now).isEmpty)
     }
 

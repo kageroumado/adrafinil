@@ -52,7 +52,7 @@ public enum FreeMilkHold {
 public struct FreeMilkHoldPolicy: Sendable {
     public enum Action: Equatable, Sendable {
         case acquire(FreeMilkSession, Assertion)
-        case release(String)
+        case release(String, ReleaseCause)
         case refresh(String)
     }
 
@@ -89,8 +89,11 @@ public struct FreeMilkHoldPolicy: Sendable {
         suppressed = suppressed.intersection(wanted)
 
         var actions: [Action] = []
+        // A chat going idle is the turn finishing; turning tracking off or FreeMilk going away is
+        // the user's doing (or the app's), not a completed turn.
+        let releaseCause: ReleaseCause = live ? .workComplete : .userAction
         for key in held.sorted() where !wanted.contains(key) {
-            actions.append(.release(key))
+            actions.append(.release(key, releaseCause))
         }
         guard live else { return actions }
 

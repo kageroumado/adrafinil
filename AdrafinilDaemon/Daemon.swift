@@ -696,12 +696,12 @@ final class Daemon {
             await self?.registry.snapshot() ?? []
         }
         freeMilkMonitor.onAcquire = { [weak self] assertion in
-            _ = await self?.handleAcquire(assertion)
+            guard let self else { return false }
+            return await self.handleAcquire(assertion) == .accepted
         }
-        freeMilkMonitor.onRelease = { [weak self] key in
+        freeMilkMonitor.onRelease = { [weak self] key, cause in
             guard let self else { return }
-            // The turn finished — with the lid closed this is the work-complete cue.
-            self.lastReleaseCause = .workComplete
+            self.lastReleaseCause = cause
             if await self.registry.release(key: key) {
                 await self.persistAndSync(event: .released)
             }
