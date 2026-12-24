@@ -11,20 +11,31 @@ public struct FreeMilkSession: Sendable, Equatable {
     public let id: String
     public let isWorking: Bool
     public let stage: String?
+    public let lastModifiedAt: Date?
 
     /// The stage FreeMilk writes once a turn has finished and the chat waits for the next prompt.
     public static let idleStage = "readyForNextRound"
+    public static let staleAfter: TimeInterval = 10 * 60
 
-    public init(id: String, isWorking: Bool, stage: String? = nil) {
+    public init(id: String, isWorking: Bool, stage: String? = nil, lastModifiedAt: Date? = nil) {
         self.id = id
         self.isWorking = isWorking
         self.stage = stage
+        self.lastModifiedAt = lastModifiedAt
+    }
+
+    /// A stale working stage can survive a crashed or abandoned turn indefinitely. Only consider
+    /// the chat active while its state file has been updated recently.
+    public func isWorking(at now: Date) -> Bool {
+        guard isWorking else { return false }
+        guard let lastModifiedAt else { return true }
+        return now.timeIntervalSince(lastModifiedAt) < Self.staleAfter
     }
 
     /// Whether the chat is working: a tool is in flight, or the loop is in any stage other than
     /// `readyForNextRound`. A paused chat counts as idle (its turn is not advancing); a missing
     /// stage falls back to "working only while a tool is pending".
-    public static func parse(_ data: Data, id: String) -> FreeMilkSession? {
+    public static func parse(_ data: Data, id: String, lastModifiedAt: Date? = nil) -> FreeMilkSession? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let checkpoint = root["checkpoint"] as? [String: Any] ?? [:]
         let stage = checkpoint["stage"] as? String
@@ -32,7 +43,7 @@ public struct FreeMilkSession: Sendable, Equatable {
         let pauseReason = (root["pauseReason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let paused = !(pauseReason ?? "").isEmpty || root["pausedAt"] != nil
         let working = !paused && (pending || (stage != nil && stage != idleStage))
-        return FreeMilkSession(id: id, isWorking: working, stage: stage)
+        return FreeMilkSession(id: id, isWorking: working, stage: stage, lastModifiedAt: lastModifiedAt)
     }
 
     /// `pendingToolsData` is base64-encoded JSON. A non-empty array means a tool call is in

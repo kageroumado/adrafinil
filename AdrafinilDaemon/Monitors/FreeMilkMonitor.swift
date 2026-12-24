@@ -60,8 +60,11 @@ private enum FreeMilkSessionLoader {
         let dir = "\(chatsRoot)/\(id)"
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: dir, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "\(dir)/resumable.json")) else { return nil }
-        return FreeMilkSession.parse(data, id: id)
+        let file = URL(fileURLWithPath: "\(dir)/resumable.json")
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        let attributes = try? fm.attributesOfItem(atPath: file.path)
+        let lastModifiedAt = attributes?[.modificationDate] as? Date
+        return FreeMilkSession.parse(data, id: id, lastModifiedAt: lastModifiedAt)
     }
 }
 
@@ -76,8 +79,8 @@ private enum FreeMilkSessionLoader {
 ///
 /// While any chat is working a `free-milk:<chat>` hold follows the FreeMilk process; once every
 /// chat is back at its prompt the hold releases. A light sweep runs only while a FreeMilk hold is
-/// held, refreshing the activity stamp so the daemon's CPU-idle net cannot release it mid-turn
-/// (the app can be quiet while a model request is in flight).
+/// held, re-reads working state files, and refreshes the activity stamp so the daemon's CPU-idle net
+/// cannot release it mid-turn. A state file unchanged for ten minutes is treated as an abandoned turn.
 @MainActor
 final class FreeMilkMonitor {
     private let log = Logger(subsystem: AdrafinilConstants.daemonBundleID, category: "FreeMilkMonitor")
@@ -146,6 +149,7 @@ final class FreeMilkMonitor {
     /// Re-evaluates soon for daemon state changes the filesystem cannot signal — resuming,
     /// reloading settings (including the tracking toggle), or clearing a cutout latch.
     func refresh() {
+        markWorkingChatsDirty()
         scheduleEvaluate()
     }
 
@@ -160,10 +164,18 @@ final class FreeMilkMonitor {
         policy.suppress(keys: keys)
     }
 
+    private func markWorkingChatsDirty() {
+        dirtyChats.formUnion(sessions.values.filter(\.isWorking).map(\.id))
+    }
+
     private func updateTimer(held: Bool) {
         if held, timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.scheduleEvaluate() }
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.markWorkingChatsDirty()
+                    self.scheduleEvaluate()
+                }
             }
         } else if !held, let timer {
             timer.invalidate()

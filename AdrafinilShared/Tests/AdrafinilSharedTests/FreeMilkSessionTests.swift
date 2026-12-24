@@ -38,6 +38,24 @@ struct FreeMilkSessionTests {
     }
 
     @Test
+    func `working state file becomes stale after ten minutes without modification`() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let fresh = FreeMilkSession.parse(
+            resumable(stage: "executingTools"),
+            id: "chat-a",
+            lastModifiedAt: now.addingTimeInterval(-FreeMilkSession.staleAfter + 1),
+        )
+        let stale = FreeMilkSession.parse(
+            resumable(stage: "executingTools"),
+            id: "chat-a",
+            lastModifiedAt: now.addingTimeInterval(-FreeMilkSession.staleAfter),
+        )
+        #expect(fresh?.isWorking(at: now) == true)
+        #expect(stale?.isWorking == true)
+        #expect(stale?.isWorking(at: now) == false)
+    }
+
+    @Test
     func `pending tools make a missing or idle stage working`() {
         let pending = base64JSON([["name": "bash"]])
         #expect(FreeMilkSession.parse(resumable(stage: nil, pending: pending), id: "chat-a")?.isWorking == true)

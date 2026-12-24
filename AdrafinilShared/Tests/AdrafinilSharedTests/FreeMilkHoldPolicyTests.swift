@@ -47,6 +47,24 @@ struct FreeMilkHoldPolicyTests {
     }
 
     @Test
+    func `held session with an unchanged state file releases after ten minutes`() {
+        var policy = FreeMilkHoldPolicy()
+        let stale = FreeMilkSession(
+            id: "chat-a",
+            isWorking: true,
+            stage: "executingTools",
+            lastModifiedAt: now.addingTimeInterval(-FreeMilkSession.staleAfter),
+        )
+        #expect(labels(policy.evaluate(
+            sessions: [stale],
+            held: ["free-milk:chat-a"],
+            disabled: false,
+            pid: 42,
+            now: now,
+        )) == ["release:free-milk:chat-a:workComplete"])
+    }
+
+    @Test
     func `disabled tracking releases holds and acquires nothing`() {
         var policy = FreeMilkHoldPolicy()
         let held: Set = ["free-milk:chat-a"]
