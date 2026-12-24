@@ -82,8 +82,9 @@ public struct FreeMilkHoldPolicy: Sendable {
             uniquingKeysWith: { first, _ in first },
         )
         // A hold that vanished while its chat is still working was released outside this policy
-        // (the menu row, or force release): keep it off until the chat goes idle. A vanished hold
-        // for an idle chat is simply the end of the turn — its next turn is free to acquire.
+        // (the menu row, force release, or an idle/backstop sweep): keep it off until the chat goes
+        // idle. A vanished hold for an idle chat is simply the end of the turn — its next turn is
+        // free to acquire.
         let live = pid > 0 && !disabled
         let wanted = live ? Set(working.keys) : []
         suppressed = suppressed.intersection(wanted)

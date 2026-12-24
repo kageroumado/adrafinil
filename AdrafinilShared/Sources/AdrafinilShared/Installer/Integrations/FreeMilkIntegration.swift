@@ -7,7 +7,8 @@ import Foundation
 ///
 /// This integration supplies detection, the Settings row and its on/off toggle. The toggle pauses
 /// the monitor through a marker in Adrafinil's support directory (`install` removes it, `uninstall`
-/// writes it); the monitor releases any live FreeMilk holds when it sees the marker.
+/// writes it); the app asks the daemon to reload after a toggle, and the monitor releases any live
+/// FreeMilk holds when it sees the marker.
 struct FreeMilkIntegration: AgentIntegration {
     let agent = AgentKind.freeMilk
 

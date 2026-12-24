@@ -169,6 +169,7 @@ final class Daemon {
             await broadcastStatus()
             powerAdapterHoldSuppressed = false
             await reconcilePowerAdapterHold()
+            freeMilkMonitor.refresh()
         }
     }
 
@@ -402,6 +403,9 @@ final class Daemon {
         batteryMonitor.enabled = settings.lowBatteryCutoutEnabled
         // The sweep only exists to auto-acquire for sniffed agents — start/stop it as that toggles.
         updateSweepTimer()
+        // The FreeMilk support-folder toggle writes a marker the filesystem watcher doesn't see;
+        // re-evaluate so enabling mid-turn starts tracking immediately.
+        if !isPaused { freeMilkMonitor.refresh() }
     }
 
     // MARK: - Internal
@@ -647,8 +651,11 @@ final class Daemon {
         processWatcher.onProcessExit = { [weak self] pid in
             guard let self else { return }
             Task { @MainActor in
+                let exiting = await self.registry.snapshot().filter { $0.pid == pid }
+                // Quitting FreeMilk ends its turn from the user's side, not a completed round.
+                let freeMilkOnly = !exiting.isEmpty && exiting.allSatisfy { FreeMilkHold.isKey($0.key) }
                 // The agent's process exited — from the away user's perspective, it's done.
-                self.lastReleaseCause = .workComplete
+                self.lastReleaseCause = freeMilkOnly ? .userAction : .workComplete
                 let removed = await self.registry.releaseAll(matchingPid: pid)
                 if removed > 0 {
                     self.log.info("Released \(removed) assertion(s) after PID \(pid) exited")
@@ -664,6 +671,10 @@ final class Daemon {
             guard let self else { return }
             Task { @MainActor in
                 self.lastReleaseCause = ReleaseCause(idleReleaseReasons: releases.map(\.reason))
+                // An idle/backstop release must not be undone by the monitor re-acquiring the same
+                // still-working chat on its next tick: keep those keys suppressed until idle.
+                let freeMilkKeys = releases.map(\.key).filter(FreeMilkHold.isKey)
+                if !freeMilkKeys.isEmpty { self.freeMilkMonitor.suppress(keys: freeMilkKeys) }
                 var released = 0
                 for release in releases where await self.registry.release(key: release.key) {
                     released += 1
@@ -823,6 +834,7 @@ final class Daemon {
                 // updated binary.
                 await self.relaunchIfUpdatedWhenIdle()
             }
+            if !isPaused { freeMilkMonitor.refresh() }
         }
     }
 
