@@ -374,7 +374,7 @@ final class FreeMilkMonitor {
         self.stream = nil
     }
 
-    private static let disruptiveFlags: FSEventStreamEventFlags =
+    private static let disruptiveFlags =
         FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)
             | FSEventStreamEventFlags(kFSEventStreamEventFlagUserDropped)
             | FSEventStreamEventFlags(kFSEventStreamEventFlagKernelDropped)
