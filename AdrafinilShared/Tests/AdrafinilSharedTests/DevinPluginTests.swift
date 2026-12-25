@@ -313,6 +313,41 @@ struct DevinPluginTests {
     }
 
     @Test
+    func `wrapper falls through when a PATH entry named adrafinil is a directory`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Directories carry +x, so a folder named `adrafinil` earlier on PATH can pass
+        // command -v's search; the wrapper must keep looking for an executable file.
+        let shadowed = dir.appendingPathComponent("shadowed")
+        try FileManager.default.createDirectory(at: shadowed, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: shadowed.appendingPathComponent("adrafinil"),
+            withIntermediateDirectories: true,
+        )
+        let bin = dir.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let pathStub = bin.appendingPathComponent("adrafinil")
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeExecutable("#!/bin/sh\necho ran >> \"$CAPTURE\"\n", to: pathStub)
+
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["PATH"] = "\(shadowed.path):\(bin.path):/usr/bin:/bin"
+        env["CAPTURE"] = capture.path
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 0)
+        #expect(result.stdout.isEmpty)
+        #expect(result.stderr.isEmpty)
+        #expect(try String(contentsOf: capture, encoding: .utf8) == "ran\n")
+    }
+
+    @Test
     func `wrapper falls through when ADRAFINIL_CLI is not executable`() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

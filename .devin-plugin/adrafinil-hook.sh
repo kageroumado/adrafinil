@@ -6,8 +6,10 @@ if [ -n "${ADRAFINIL_CLI:-}" ] && [ -f "$ADRAFINIL_CLI" ] && [ -x "$ADRAFINIL_CL
     exec "$ADRAFINIL_CLI" "$@"
 fi
 
-if command -v adrafinil >/dev/null 2>&1; then
-    exec adrafinil "$@"
+# command -v can match a directory on PATH (directories carry +x), so require an
+# executable file before exec, like the override and bundle legs below.
+if resolved="$(command -v adrafinil 2>/dev/null)" && [ -f "$resolved" ] && [ -x "$resolved" ]; then
+    exec "$resolved" "$@"
 fi
 
 # Bundle layouts mirror CLISymlinker.bundledCLIPath: Contents/Helpers is the current
