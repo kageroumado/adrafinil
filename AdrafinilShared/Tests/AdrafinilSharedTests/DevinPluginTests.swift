@@ -1,0 +1,313 @@
+import Foundation
+import Testing
+@testable import AdrafinilShared
+
+/// The Devin plugin under `.devin-plugin/` is an additive alternative to `DevinIntegration`'s
+/// user-config hooks: it wires the same turn-scoped lifecycle through Devin's plugin system and
+/// forwards every hook/MCP launch to the bundled `adrafinil` CLI via a fail-open shell wrapper.
+/// These tests pin the manifest, the mirrored lifecycle, and the wrapper's resolution behavior.
+@Suite("Devin plugin")
+struct DevinPluginTests {
+    private var repoRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+    }
+
+    private var pluginDir: URL {
+        repoRoot.appendingPathComponent(".devin-plugin")
+    }
+
+    private var wrapperPath: String {
+        pluginDir.appendingPathComponent("adrafinil-hook.sh").path
+    }
+
+    private func jsonObject(_ url: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: url)
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("adrafinil-devin-plugin-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func writeExecutable(_ contents: String, to url: URL) throws {
+        try contents.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    }
+
+    private func runProcess(
+        _ executablePath: String,
+        arguments: [String],
+        environment: [String: String],
+        stdin: String = "",
+    ) throws -> (status: Int32, stdout: String, stderr: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = arguments
+        process.environment = environment
+        let stdout = Pipe()
+        let stderr = Pipe()
+        let input = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        process.standardInput = input
+        try process.run()
+        if let data = stdin.data(using: .utf8) {
+            try input.fileHandleForWriting.write(contentsOf: data)
+        }
+        try input.fileHandleForWriting.close()
+        let out = stdout.fileHandleForReading.readDataToEndOfFile()
+        let err = stderr.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (
+            process.terminationStatus,
+            String(decoding: out, as: UTF8.self),
+            String(decoding: err, as: UTF8.self),
+        )
+    }
+
+    private func commands(in hooks: [String: Any], event: String) -> [String] {
+        ((hooks[event] as? [[String: Any]]) ?? [])
+            .flatMap { ($0["hooks"] as? [[String: Any]]) ?? [] }
+            .compactMap { $0["command"] as? String }
+    }
+
+    @Test
+    func `manifest declares exclusive hook and mcp paths`() throws {
+        let manifest = try jsonObject(pluginDir.appendingPathComponent("plugin.json"))
+
+        #expect(manifest["name"] as? String == "adrafinil")
+        #expect(manifest["version"] as? String == "1.0.0")
+        #expect(manifest["platforms"] as? [String] == ["local"])
+
+        let hooks = try #require(manifest["hooks"] as? [String: Any])
+        #expect(hooks["paths"] as? [String] == [".devin-plugin/hooks.json"])
+        #expect(hooks["exclusive"] as? Bool == true)
+
+        let mcp = try #require(manifest["mcpServers"] as? [String: Any])
+        #expect(mcp["paths"] as? [String] == [".devin-plugin/mcp.json"])
+        #expect(mcp["exclusive"] as? Bool == true)
+
+        for file in ["plugin.json", "hooks.json", "mcp.json", "adrafinil-hook.sh"] {
+            #expect(FileManager.default.fileExists(atPath: pluginDir.appendingPathComponent(file).path))
+        }
+        #expect(FileManager.default.isExecutableFile(atPath: wrapperPath))
+    }
+
+    @Test
+    func `hooks mirror DevinIntegration lifecycle with plugin wrapper`() throws {
+        let hooks = try jsonObject(pluginDir.appendingPathComponent("hooks.json"))
+        #expect(Set(hooks.keys) == ["UserPromptSubmit", "Stop", "SessionEnd"])
+
+        let wrapper = #"/bin/sh "${DEVIN_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh""#
+        let ctx = HookContext(cliPath: "/usr/local/bin/adrafinil", homeRoot: "/tmp/fake-home")
+        let acquire = ctx.hookCommand("acquire", tool: AgentKind.devin.rawValue)
+        let release = ctx.hookCommand("release", tool: AgentKind.devin.rawValue)
+
+        let start = commands(in: hooks, event: "UserPromptSubmit")
+        let stop = commands(in: hooks, event: "Stop")
+        let sessionEnd = commands(in: hooks, event: "SessionEnd")
+
+        #expect(start == ["\(wrapper) acquire --tool devin"])
+        #expect(stop == ["\(wrapper) release --tool devin"])
+        #expect(sessionEnd == ["\(wrapper) release --tool devin"])
+
+        // The plugin's lifecycle commands target the same operation and tool label as the
+        // user-config integration, so holds are keyed compatibly if both are installed.
+        #expect(start.first?.hasSuffix(" acquire --tool devin") == true)
+        #expect(acquire.hasSuffix(" acquire --tool devin"))
+        #expect(stop.first?.hasSuffix(" release --tool devin") == true)
+        #expect(release.hasSuffix(" release --tool devin"))
+    }
+
+    @Test
+    func `mcp entry matches integration arguments`() throws {
+        let mcp = try jsonObject(pluginDir.appendingPathComponent("mcp.json"))
+        let servers = try #require(mcp["mcpServers"] as? [String: Any])
+        let entry = try #require(servers[HookContext.mcpServerName] as? [String: Any])
+
+        #expect(entry["type"] as? String == "stdio")
+        #expect(entry["command"] as? String == "/bin/sh")
+        let args = try #require(entry["args"] as? [String])
+        #expect(args == ["${CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh", "mcp", "--tool", "devin"])
+
+        let ctx = HookContext(cliPath: "/usr/local/bin/adrafinil", homeRoot: "/tmp/fake-home")
+        let expected = ctx.mcpEntry(tool: AgentKind.devin.rawValue)
+        #expect(expected["args"] as? [String] == Array(args.dropFirst()))
+    }
+
+    @Test
+    func `wrapper forwards hook arguments and stdin untouched`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = dir.appendingPathComponent("stub.sh")
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeExecutable(
+            """
+            #!/bin/sh
+            {
+              printf 'args:'
+              printf ' [%s]' "$@"
+              printf '\\nstdin:'
+              cat
+              printf '\\n'
+            } >> "$CAPTURE"
+            """,
+            to: stub,
+        )
+
+        var env = ProcessInfo.processInfo.environment
+        env["ADRAFINIL_CLI"] = stub.path
+        env["CAPTURE"] = capture.path
+
+        let payload = #"{"hook_event_name":"UserPromptSubmit","prompt":"hi","session_id":"s1"}"#
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            environment: env,
+            stdin: payload,
+        )
+
+        #expect(result.status == 0)
+        #expect(result.stdout.isEmpty)
+        #expect(result.stderr.isEmpty)
+        let recorded = try String(contentsOf: capture, encoding: .utf8)
+        #expect(recorded == "args: [acquire] [--tool] [devin]\nstdin:\(payload)\n")
+    }
+
+    @Test
+    func `wrapper forwards mcp launch arguments`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = dir.appendingPathComponent("stub.sh")
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeExecutable(
+            """
+            #!/bin/sh
+            {
+              printf 'args:'
+              printf ' [%s]' "$@"
+              printf '\\n'
+            } >> "$CAPTURE"
+            """,
+            to: stub,
+        )
+
+        var env = ProcessInfo.processInfo.environment
+        env["ADRAFINIL_CLI"] = stub.path
+        env["CAPTURE"] = capture.path
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapperPath, "mcp", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 0)
+        let recorded = try String(contentsOf: capture, encoding: .utf8)
+        #expect(recorded == "args: [mcp] [--tool] [devin]\n")
+    }
+
+    @Test
+    func `wrapper finds adrafinil on PATH`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bin = dir.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let stub = bin.appendingPathComponent("adrafinil")
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeExecutable(
+            """
+            #!/bin/sh
+            {
+              printf 'args:'
+              printf ' [%s]' "$@"
+              printf '\\n'
+            } >> "$CAPTURE"
+            """,
+            to: stub,
+        )
+
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["PATH"] = "\(bin.path):/usr/bin:/bin"
+        env["CAPTURE"] = capture.path
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 0)
+        let recorded = try String(contentsOf: capture, encoding: .utf8)
+        #expect(recorded == "args: [acquire] [--tool] [devin]\n")
+    }
+
+    @Test
+    func `wrapper prefers ADRAFINIL_CLI over PATH`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bin = dir.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let pathStub = bin.appendingPathComponent("adrafinil")
+        let pathCapture = dir.appendingPathComponent("path-capture.txt")
+        try writeExecutable(
+            "#!/bin/sh\necho path >> \"$CAPTURE\"\n",
+            to: pathStub,
+        )
+        let override = dir.appendingPathComponent("override.sh")
+        let overrideCapture = dir.appendingPathComponent("override-capture.txt")
+        try writeExecutable(
+            "#!/bin/sh\necho override >> \"$CAPTURE\"\n",
+            to: override,
+        )
+
+        var overrideEnv = ProcessInfo.processInfo.environment
+        overrideEnv["ADRAFINIL_CLI"] = override.path
+        overrideEnv["CAPTURE"] = overrideCapture.path
+        overrideEnv["PATH"] = "\(bin.path):/usr/bin:/bin"
+        let overrideResult = try runProcess(
+            "/bin/sh",
+            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            environment: overrideEnv,
+        )
+        #expect(overrideResult.status == 0)
+        #expect(try String(contentsOf: overrideCapture, encoding: .utf8) == "override\n")
+        #expect(!FileManager.default.fileExists(atPath: pathCapture.path))
+    }
+
+    @Test
+    func `wrapper fails open when ADRAFINIL_CLI is not executable`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bin = dir.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let pathStub = bin.appendingPathComponent("adrafinil")
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeExecutable("#!/bin/sh\necho ran >> \"$CAPTURE\"\n", to: pathStub)
+
+        var env = ProcessInfo.processInfo.environment
+        env["ADRAFINIL_CLI"] = dir.appendingPathComponent("missing").path
+        env["PATH"] = "\(bin.path):/usr/bin:/bin"
+        env["CAPTURE"] = capture.path
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            environment: env,
+            stdin: #"{"session_id":"s1"}"#,
+        )
+
+        #expect(result.status == 0)
+        #expect(result.stdout.isEmpty)
+        #expect(result.stderr.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: capture.path))
+    }
+}

@@ -1,0 +1,32 @@
+{
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/bin/sh \"${DEVIN_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" acquire --tool devin"
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/bin/sh \"${DEVIN_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" release --tool devin"
+        }
+      ]
+    }
+  ],
+  "SessionEnd": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/bin/sh \"${DEVIN_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" release --tool devin"
+        }
+      ]
+    }
+  ]
+}

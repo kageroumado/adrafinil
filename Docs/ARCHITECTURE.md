@@ -146,6 +146,16 @@ watcher nor the CPU-idle sweep can catch (the app's own UI keeps the tree busy),
 refreshed each prompt — is the stale-hold backstop. Gemini's per-turn event names aren't
 device-verified yet, so it stays session-scoped with the CPU-idle sweep as its idle backstop.
 
+**Devin plugin alternative.** The repository root also ships a local-only Devin plugin under
+`.devin-plugin/`: its manifest declares `hooks.json` and `mcp.json` paths as `exclusive` (so they
+never collide with root `hooks.json` / `.mcp.json` conventions), and the hooks mirror
+`DevinIntegration` (`UserPromptSubmit` → acquire, `Stop` + `SessionEnd` → release, `mcp --tool
+devin`). A fail-open POSIX wrapper (`adrafinil-hook.sh`) resolves the CLI via `ADRAFINIL_CLI`,
+`adrafinil` on `PATH`, then the app bundle and standard install paths, exiting 0 quietly when the
+CLI is missing. Install with `devin plugins install kageroumado/adrafinil` (or `--local .` from a
+checkout); it is an alternative to the built-in Devin integration, not an addition — use one or
+the other.
+
 ### 3.3 Tier-2 agents (partial / non-trivial integration)
 
 | Tool | Strategy |
