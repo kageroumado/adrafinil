@@ -284,6 +284,35 @@ struct DevinPluginTests {
     }
 
     @Test
+    func `wrapper falls through when ADRAFINIL_CLI points to a directory`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bin = dir.appendingPathComponent("bin")
+        let invalidCLI = dir.appendingPathComponent("not-a-cli")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: invalidCLI, withIntermediateDirectories: true)
+        let pathStub = bin.appendingPathComponent("adrafinil")
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeExecutable("#!/bin/sh\necho ran >> \"$CAPTURE\"\n", to: pathStub)
+
+        var env = ProcessInfo.processInfo.environment
+        env["ADRAFINIL_CLI"] = invalidCLI.path
+        env["PATH"] = "\(bin.path):/usr/bin:/bin"
+        env["CAPTURE"] = capture.path
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 0)
+        #expect(result.stdout.isEmpty)
+        #expect(result.stderr.isEmpty)
+        #expect(try String(contentsOf: capture, encoding: .utf8) == "ran\n")
+    }
+
+    @Test
     func `wrapper falls through when ADRAFINIL_CLI is not executable`() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
