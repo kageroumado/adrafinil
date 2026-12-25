@@ -105,7 +105,7 @@ struct DevinPluginTests {
         let hooks = try jsonObject(pluginDir.appendingPathComponent("hooks.json"))
         #expect(Set(hooks.keys) == ["UserPromptSubmit", "Stop", "SessionEnd"])
 
-        let wrapper = #"/bin/sh "${DEVIN_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh""#
+        let wrapper = #"/bin/sh "${CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh""#
         let ctx = HookContext(cliPath: "/usr/local/bin/adrafinil", homeRoot: "/tmp/fake-home")
         let acquire = ctx.hookCommand("acquire", tool: AgentKind.devin.rawValue)
         let release = ctx.hookCommand("release", tool: AgentKind.devin.rawValue)
@@ -284,7 +284,7 @@ struct DevinPluginTests {
     }
 
     @Test
-    func `wrapper fails open when ADRAFINIL_CLI is not executable`() throws {
+    func `wrapper falls through when ADRAFINIL_CLI is not executable`() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let bin = dir.appendingPathComponent("bin")
@@ -308,6 +308,6 @@ struct DevinPluginTests {
         #expect(result.status == 0)
         #expect(result.stdout.isEmpty)
         #expect(result.stderr.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: capture.path))
+        #expect(try String(contentsOf: capture, encoding: .utf8) == "ran\n")
     }
 }

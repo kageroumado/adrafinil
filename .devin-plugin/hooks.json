@@ -4,7 +4,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "/bin/sh \"${DEVIN_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" acquire --tool devin"
+          "command": "/bin/sh \"${CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" acquire --tool devin"
         }
       ]
     }
@@ -14,7 +14,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "/bin/sh \"${DEVIN_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" release --tool devin"
+          "command": "/bin/sh \"${CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" release --tool devin"
         }
       ]
     }
@@ -24,7 +24,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "/bin/sh \"${DEVIN_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" release --tool devin"
+          "command": "/bin/sh \"${CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh\" release --tool devin"
         }
       ]
     }

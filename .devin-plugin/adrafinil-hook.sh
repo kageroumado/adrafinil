@@ -2,8 +2,7 @@
 # Forward a Devin plugin hook or MCP launch to the Adrafinil CLI.
 # Devin hooks fail open, so exit 0 quietly when Adrafinil is not installed.
 
-if [ -n "${ADRAFINIL_CLI:-}" ]; then
-    [ -x "$ADRAFINIL_CLI" ] || exit 0
+if [ -n "${ADRAFINIL_CLI:-}" ] && [ -x "$ADRAFINIL_CLI" ]; then
     exec "$ADRAFINIL_CLI" "$@"
 fi
 
@@ -11,9 +10,25 @@ if command -v adrafinil >/dev/null 2>&1; then
     exec adrafinil "$@"
 fi
 
+# Bundle layouts mirror CLISymlinker.bundledCLIPath: Contents/Helpers is the current
+# location, the Contents/MacOS paths are older layouts.
+for bundle in \
+    "/Applications/Adrafinil.app" \
+    "${HOME:-}/Applications/Adrafinil.app"
+do
+    for relative in \
+        "Contents/Helpers/adrafinil" \
+        "Contents/MacOS/adrafinil" \
+        "Contents/MacOS/AdrafinilCLI"
+    do
+        candidate="$bundle/$relative"
+        if [ -x "$candidate" ]; then
+            exec "$candidate" "$@"
+        fi
+    done
+done
+
 for candidate in \
-    "/Applications/Adrafinil.app/Contents/Helpers/adrafinil" \
-    "${HOME:-}/Applications/Adrafinil.app/Contents/Helpers/adrafinil" \
     "/usr/local/bin/adrafinil" \
     "${HOME:-}/.local/bin/adrafinil"
 do
