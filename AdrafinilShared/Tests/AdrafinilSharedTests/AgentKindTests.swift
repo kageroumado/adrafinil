@@ -20,7 +20,7 @@ struct AgentKindTests {
     @Test
     func `tier classification covers all agents`() {
         let tier1: Set<AgentKind> = [.claudeCode, .codex, .cursor, .geminiCLI, .devin, .antigravity, .vibe]
-        let tier2: Set<AgentKind> = [.aider, .hermes, .openCode, .cline, .pi]
+        let tier2: Set<AgentKind> = [.aider, .hermes, .openCode, .cline, .pi, .freeMilk]
         #expect(tier1.union(tier2) == Set(AgentKind.allCases))
         for k in tier1 {
             #expect(k.tier == 1, "\(k) should be tier 1")
@@ -136,6 +136,7 @@ struct AgentKindTests {
         #expect(allNames.contains("devin"))
         #expect(allNames.contains("antigravity"))
         #expect(allNames.contains("agy"))
+        #expect(allNames.contains("FreeMilk"))
     }
 
     @Test
@@ -161,6 +162,10 @@ struct AgentKindTests {
     @Test
     func `for running process matches basename`() {
         #expect(AgentKind.forRunningProcess(name: "codex", path: "/usr/local/bin/codex") == .codex)
+        #expect(AgentKind.forRunningProcess(
+            name: "FreeMilk",
+            path: "/Applications/FreeMilk.app/Contents/MacOS/FreeMilk",
+        ) == .freeMilk)
     }
 
     /// Homebrew's `devin-cli` cask symlinks `devin` → `/opt/homebrew/Caskroom/devin-cli/<ver>/bin/devin`,
@@ -303,5 +308,13 @@ struct AgentKindTests {
     func `argv matched agents is exactly the argv marker agents`() {
         #expect(Set(AgentKind.argvMatchedAgents) == Set(AgentKind.allCases.filter { $0.argvMarkers != nil }))
         #expect(AgentKind.argvMatchedAgents.contains(.hermes))
+    }
+
+    @Test
+    func `gateway agents and FreeMilk are never sniff acquired`() {
+        // FreeMilk's GUI stays open with every chat idle; only its state files say it is working.
+        #expect(!AgentKind.freeMilk.isSniffable)
+        #expect(!AgentKind.hermes.isSniffable)
+        #expect(AgentKind.claudeCode.isSniffable)
     }
 }

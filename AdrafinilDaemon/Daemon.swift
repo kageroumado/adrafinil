@@ -28,6 +28,7 @@ final class Daemon {
     let processWatcher = ProcessWatcher()
     let idleMonitor = IdleMonitor()
     let sessionStatusMonitor = SessionStatusMonitor()
+    let freeMilkMonitor = FreeMilkMonitor()
     let thermalMonitor = ThermalMonitor()
     let batteryMonitor = BatteryMonitor()
     let chimePlayer = ChimePlayer()
@@ -168,6 +169,7 @@ final class Daemon {
             await broadcastStatus()
             powerAdapterHoldSuppressed = false
             await reconcilePowerAdapterHold()
+            freeMilkMonitor.refresh()
         }
     }
 
@@ -302,6 +304,11 @@ final class Daemon {
            let pid = key.split(separator: ":").last.flatMap({ pid_t($0) }) {
             sniffSuppressedPids.insert(pid)
         }
+        // A FreeMilk hold the user releases stays released while its chat still works; the
+        // monitor suppresses it until the chat goes idle so it does not re-acquire seconds later.
+        if existed, FreeMilkHold.isKey(key) {
+            freeMilkMonitor.suppress(key: key)
+        }
         if existed {
             let count = await registry.snapshot().count
             log.notice("release key='\(key, privacy: .public)' existed=true -> \(count, privacy: .public) active")
@@ -316,6 +323,10 @@ final class Daemon {
     func handleForceReleaseAll() async {
         lastReleaseCause = .userAction
         powerAdapterHoldSuppressed = true
+        // A FreeMilk chat may still be working, so its monitor would otherwise re-acquire the
+        // hold on its next sweep; suppress the live keys until their chats go idle.
+        let freeMilkKeys = await registry.snapshot().map(\.key).filter(FreeMilkHold.isKey)
+        freeMilkMonitor.suppress(keys: freeMilkKeys)
         await registry.removeAll()
         await persistAndSync(event: .released)
         // Push the unblock to the helper synchronously (rather than only via the edge-triggered
@@ -392,6 +403,9 @@ final class Daemon {
         batteryMonitor.enabled = settings.lowBatteryCutoutEnabled
         // The sweep only exists to auto-acquire for sniffed agents — start/stop it as that toggles.
         updateSweepTimer()
+        // The FreeMilk support-folder toggle writes a marker the filesystem watcher doesn't see;
+        // re-evaluate so enabling mid-turn starts tracking immediately.
+        if !isPaused { freeMilkMonitor.refresh() }
     }
 
     // MARK: - Internal
@@ -564,6 +578,7 @@ final class Daemon {
         wireProcessWatcher()
         wireIdleMonitor()
         wireSessionStatusMonitor()
+        wireFreeMilkMonitor()
         wireThermalMonitor()
         wireBatteryMonitor()
     }
@@ -636,8 +651,11 @@ final class Daemon {
         processWatcher.onProcessExit = { [weak self] pid in
             guard let self else { return }
             Task { @MainActor in
+                let exiting = await self.registry.snapshot().filter { $0.pid == pid }
+                // Quitting FreeMilk ends its turn from the user's side, not a completed round.
+                let freeMilkOnly = !exiting.isEmpty && exiting.allSatisfy { FreeMilkHold.isKey($0.key) }
                 // The agent's process exited — from the away user's perspective, it's done.
-                self.lastReleaseCause = .workComplete
+                self.lastReleaseCause = freeMilkOnly ? .userAction : .workComplete
                 let removed = await self.registry.releaseAll(matchingPid: pid)
                 if removed > 0 {
                     self.log.info("Released \(removed) assertion(s) after PID \(pid) exited")
@@ -653,6 +671,10 @@ final class Daemon {
             guard let self else { return }
             Task { @MainActor in
                 self.lastReleaseCause = ReleaseCause(idleReleaseReasons: releases.map(\.reason))
+                // An idle/backstop release must not be undone by the monitor re-acquiring the same
+                // still-working chat on its next tick: keep those keys suppressed until idle.
+                let freeMilkKeys = releases.map(\.key).filter(FreeMilkHold.isKey)
+                if !freeMilkKeys.isEmpty { self.freeMilkMonitor.suppress(keys: freeMilkKeys) }
                 var released = 0
                 for release in releases where await self.registry.release(key: release.key) {
                     released += 1
@@ -678,6 +700,27 @@ final class Daemon {
         sessionStatusMonitor.policy = settings.agentWaitingPolicy
         sessionStatusMonitor.graceSeconds = TimeInterval(settings.agentWaitingGraceMinutes * 60)
         sessionStatusMonitor.start()
+    }
+
+    private func wireFreeMilkMonitor() {
+        freeMilkMonitor.assertionSource = { [weak self] in
+            await self?.registry.snapshot() ?? []
+        }
+        freeMilkMonitor.onAcquire = { [weak self] assertion in
+            guard let self else { return false }
+            return await self.handleAcquire(assertion) == .accepted
+        }
+        freeMilkMonitor.onRelease = { [weak self] key, cause in
+            guard let self else { return }
+            self.lastReleaseCause = cause
+            if await self.registry.release(key: key) {
+                await self.persistAndSync(event: .released)
+            }
+        }
+        freeMilkMonitor.onRefresh = { [weak self] key in
+            await self?.registry.touch(key: key)
+        }
+        freeMilkMonitor.start()
     }
 
     /// Executes one session-status sweep's decisions (see `SessionWaitEvaluator.Action`). TTL and
@@ -791,6 +834,7 @@ final class Daemon {
                 // updated binary.
                 await self.relaunchIfUpdatedWhenIdle()
             }
+            if !isPaused { freeMilkMonitor.refresh() }
         }
     }
 
@@ -848,11 +892,11 @@ final class Daemon {
         let watchedPids = Set(snapshot.map(\.pid))
         sniffSuppressedPids = sniffSuppressedPids.filter { kill($0, 0) == 0 || errno == EPERM }
 
-        // Name/path match only — gateway agents (argv-matched) are deliberately not sniff-acquired.
+        // Name/path match only, and only sniffable agents (see `AgentKind.isSniffable`).
         var agents: [pid_t: (name: String, kind: AgentKind)] = [:]
         for proc in ProcessResolver.runningProcesses() {
             guard let kind = AgentKind.forRunningProcess(name: proc.name, path: proc.path),
-                  !kind.isGatewayScoped else { continue }
+                  kind.isSniffable else { continue }
             agents[proc.pid] = (proc.name, kind)
         }
         // A same-kind ancestor/descendant pair (e.g. Devin's `devin` wrapper and its `devin acp`

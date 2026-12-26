@@ -14,6 +14,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
     case cline
     case pi
     case vibe
+    case freeMilk = "free-milk"
 
     public var displayName: String {
         switch self {
@@ -29,6 +30,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         case .cline: "Cline"
         case .pi: "Pi"
         case .vibe: "Mistral Vibe"
+        case .freeMilk: "FreeMilk"
         }
     }
 
@@ -68,6 +70,9 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         // agent backend bundled in Vibe Desktop (`Vibe.app/Contents/Resources/bin`). Matching the
         // backend rather than the Electron shell keeps holds off the UI process tree.
         case .vibe: ["vibe", "vibe-acp", "vibe-app-server"]
+        // FreeMilk runs its agent in-process in the FreeMilk app (`ai.milq.mobile`), whose binary
+        // is `FreeMilk`. It has no hooks: the daemon watches its chat state files directly.
+        case .freeMilk: ["FreeMilk"]
         }
     }
 
@@ -209,11 +214,18 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         gatewayPIDFileRelativePath != nil
     }
 
+    /// Whether the process sweep may auto-acquire for this agent just because its process is
+    /// running. False when the process outlives the work: gateway agents run around the clock, and
+    /// FreeMilk is a GUI app whose chat state files (`FreeMilkMonitor`) say when it is working.
+    public var isSniffable: Bool {
+        !isGatewayScoped && self != .freeMilk
+    }
+
     /// Integration tier: 1 = full hooks, 2 = partial/wrapper/plugin needed.
     public var tier: Int {
         switch self {
         case .claudeCode, .codex, .cursor, .geminiCLI, .devin, .antigravity, .vibe: 1
-        case .aider, .hermes, .openCode, .cline, .pi: 2
+        case .aider, .hermes, .openCode, .cline, .pi, .freeMilk: 2
         }
     }
 }
