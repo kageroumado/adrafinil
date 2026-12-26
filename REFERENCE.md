@@ -60,6 +60,25 @@ The hooks report the profile's directory on each `acquire`, so waiting detection
 profile's `sessions/` — no extra setup. Only directories inside your home folder are accepted, up to
 eight profiles at a time.
 
+### Devin plugin
+
+Devin can also wire up the same turn-scoped hooks and MCP server from a **plugin**, without editing
+`~/.config/devin/config.json`. The repository root is itself a local-only Devin plugin under
+`.devin-plugin/`:
+
+```sh
+devin plugins install kageroumado/adrafinil   # from GitHub, user-level
+devin plugins install --local .               # or from a checkout, this machine only
+```
+
+It registers `UserPromptSubmit` → acquire and `Stop` / `SessionEnd` → release, plus the
+`adrafinil` MCP server. The plugin's shell wrapper resolves the CLI from `ADRAFINIL_CLI`, then the
+app bundle, then the standard install paths, and finally `adrafinil` on `PATH` (absolute entries
+only), and exits 0 quietly when no CLI is found so Devin's hooks fail open; once a CLI is found, its
+exit status passes through. Use **either** the plugin or
+`adrafinil install-hooks --tool devin --mcp` — both register the same hook events and `adrafinil`
+MCP server, so installing both just adds duplicate entries.
+
 ### Add your own agent
 
 Adrafinil ships integrations for the common agents, but the CLI works for **any** tool — the daemon
