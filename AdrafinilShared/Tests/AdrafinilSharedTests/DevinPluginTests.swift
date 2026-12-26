@@ -374,4 +374,80 @@ struct DevinPluginTests {
         #expect(result.stderr.isEmpty)
         #expect(try String(contentsOf: capture, encoding: .utf8) == "ran\n")
     }
+
+    /// A copy of the wrapper with the machine-wide bundle and install paths pointed at nonexistent
+    /// locations, so bundle-leg tests exercise only the temporary `HOME` bundle.
+    private func isolatedWrapper(in dir: URL) throws -> String {
+        let source = try String(contentsOfFile: wrapperPath, encoding: .utf8)
+            .replacingOccurrences(of: #""/Applications/Adrafinil.app""#, with: #""/nonexistent/Adrafinil.app""#)
+            .replacingOccurrences(of: #""/usr/local/bin/adrafinil""#, with: #""/nonexistent/bin/adrafinil""#)
+        let path = dir.appendingPathComponent("wrapper.sh")
+        try source.write(to: path, atomically: true, encoding: .utf8)
+        return path.path
+    }
+
+    @Test
+    func `wrapper does not run the app executable as the CLI when the bundle has no CLI`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
+        // On the default case-insensitive volume `Contents/MacOS/adrafinil` resolves to the app's
+        // own `Adrafinil` executable; the wrapper must refuse it rather than launch the GUI app.
+        let appExe = dir.appendingPathComponent("Applications/Adrafinil.app/Contents/MacOS/Adrafinil")
+        try FileManager.default.createDirectory(
+            at: appExe.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+        )
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeExecutable("#!/bin/sh\necho gui >> \"$CAPTURE\"\n", to: appExe)
+
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["HOME"] = dir.path
+        env["PATH"] = "/usr/bin:/bin"
+        env["CAPTURE"] = capture.path
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapper, "acquire", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 0)
+        #expect(result.stdout.isEmpty)
+        #expect(result.stderr.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: capture.path))
+    }
+
+    @Test
+    func `wrapper runs the CLI from an older bundle layout beside the app executable`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
+        let macOS = dir.appendingPathComponent("Applications/Adrafinil.app/Contents/MacOS")
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeExecutable("#!/bin/sh\necho gui >> \"$CAPTURE\"\n", to: macOS.appendingPathComponent("Adrafinil"))
+        try writeExecutable(
+            "#!/bin/sh\necho cli >> \"$CAPTURE\"\n",
+            to: macOS.appendingPathComponent("AdrafinilCLI"),
+        )
+
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["HOME"] = dir.path
+        env["PATH"] = "/usr/bin:/bin"
+        env["CAPTURE"] = capture.path
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapper, "acquire", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 0)
+        #expect(result.stdout.isEmpty)
+        #expect(result.stderr.isEmpty)
+        #expect(try String(contentsOf: capture, encoding: .utf8) == "cli\n")
+    }
 }

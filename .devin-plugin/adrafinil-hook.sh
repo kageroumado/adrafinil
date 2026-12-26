@@ -24,7 +24,11 @@ do
         "Contents/MacOS/AdrafinilCLI"
     do
         candidate="$bundle/$relative"
-        if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+        # On the default case-insensitive volume Contents/MacOS/adrafinil resolves to the app's
+        # own executable Adrafinil; refuse it so the hook never launches the GUI app as the CLI.
+        if [ -f "$candidate" ] && [ -x "$candidate" ] \
+            && [ ! "$candidate" -ef "$bundle/Contents/MacOS/Adrafinil" ]
+        then
             exec "$candidate" "$@"
         fi
     done
