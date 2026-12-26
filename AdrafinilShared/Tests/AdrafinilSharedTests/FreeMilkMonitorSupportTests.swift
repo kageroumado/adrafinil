@@ -114,6 +114,37 @@ struct FreeMilkWatchRouterTests {
                 == ["/Applications", "/Users/me/Applications"],
         )
     }
+
+    @Test
+    func `only the chats stream asks for file-level events`() {
+        #expect(FreeMilkWatchTarget.chats(root: "/a").usesFileEvents)
+        #expect(!FreeMilkWatchTarget.support(root: "/a").usesFileEvents)
+        #expect(!FreeMilkWatchTarget.applicationSupport(root: "/a", waitingFor: "/a/FreeMilk").usesFileEvents)
+        #expect(!FreeMilkWatchTarget.appInstall(roots: ["/Applications"]).usesFileEvents)
+    }
+}
+
+@Suite("FreeMilkWatchSweep")
+struct FreeMilkWatchSweepTests {
+    @Test
+    func `sweep rereads only working chats whose file changed`() {
+        let unchangedAt = Date(timeIntervalSince1970: 100)
+        let changedAt = Date(timeIntervalSince1970: 200)
+        let sessions = [
+            FreeMilkSession(id: "unchanged", isWorking: true, stage: "executingTools", lastModifiedAt: unchangedAt),
+            FreeMilkSession(id: "changed", isWorking: true, stage: "executingTools", lastModifiedAt: unchangedAt),
+            FreeMilkSession(id: "idle", isWorking: false, stage: "readyForNextRound", lastModifiedAt: unchangedAt),
+            FreeMilkSession(id: "gone", isWorking: true, stage: "executingTools", lastModifiedAt: unchangedAt),
+        ]
+        let mtimes: [String: Date?] = [
+            "unchanged": unchangedAt,
+            "changed": changedAt,
+            "idle": changedAt,
+            "gone": nil,
+        ]
+        let dirty = FreeMilkWatchSweep.chatsNeedingReread(sessions: sessions) { mtimes[$0] ?? nil }
+        #expect(dirty == ["changed", "gone"])
+    }
 }
 
 @Suite("FreeMilkPIDCache")

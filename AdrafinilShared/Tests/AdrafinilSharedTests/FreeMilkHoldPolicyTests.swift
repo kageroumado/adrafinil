@@ -61,7 +61,7 @@ struct FreeMilkHoldPolicyTests {
             disabled: false,
             pid: 42,
             now: now,
-        )) == ["release:free-milk:chat-a:workComplete"])
+        )) == ["release:free-milk:chat-a:holdExpired"])
     }
 
     @Test

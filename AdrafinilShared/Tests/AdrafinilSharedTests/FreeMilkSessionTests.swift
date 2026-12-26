@@ -91,4 +91,27 @@ struct FreeMilkSessionTests {
             id: "chat-a",
         )?.isWorking == true)
     }
+
+    @Test
+    func `half-written state file keeps the previous session while its directory exists`() {
+        let previous = FreeMilkSession(id: "chat-a", isWorking: true, stage: "executingTools")
+        var sessions = ["chat-a": previous]
+        FreeMilkSessionMerge.incremental(["chat-a": .unreadable], into: &sessions)
+        #expect(sessions["chat-a"] == previous)
+        FreeMilkSessionMerge.incremental(["chat-a": .missing], into: &sessions)
+        #expect(sessions["chat-a"] == nil)
+    }
+
+    @Test
+    func `full rescan keeps previous sessions only for unreadable chats`() {
+        let previous = FreeMilkSession(id: "chat-a", isWorking: true, stage: "executingTools")
+        let removed = FreeMilkSession(id: "chat-b", isWorking: true, stage: "executingTools")
+        let parsed = FreeMilkSession(id: "chat-c", isWorking: false, stage: "readyForNextRound")
+        var sessions = ["chat-a": previous, "chat-b": removed]
+        FreeMilkSessionMerge.full(
+            ["chat-a": .unreadable, "chat-c": .session(parsed)],
+            into: &sessions,
+        )
+        #expect(sessions == ["chat-a": previous, "chat-c": parsed])
+    }
 }

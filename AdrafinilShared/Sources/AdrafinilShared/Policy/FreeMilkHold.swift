@@ -66,10 +66,9 @@ public struct FreeMilkHoldPolicy: Sendable {
         if FreeMilkHold.isKey(key) { suppressed.insert(key) }
     }
 
-    /// One evaluation. `held` is the set of FreeMilk keys currently in the registry. Releasing a
-    /// key while its chat is idle is the monitor's own release; it is not suppressed. Any release
-    /// that removes a live key while the chat is still working comes from the user (the menu row,
-    /// force release), so that key is suppressed until the chat goes idle.
+    /// One evaluation. `held` is the set of FreeMilk keys currently in the registry. Keys the user
+    /// released themselves are recorded with `suppress(key:)` by the daemon; they stay released
+    /// until their chat goes idle, so a still-working chat does not re-acquire them seconds later.
     public mutating func evaluate(
         sessions: [FreeMilkSession],
         held: Set<String>,
@@ -81,20 +80,32 @@ public struct FreeMilkHoldPolicy: Sendable {
             sessions.filter { $0.isWorking(at: now) }.map { (FreeMilkHold.key(for: $0.id), $0) },
             uniquingKeysWith: { first, _ in first },
         )
-        // A hold that vanished while its chat is still working was released outside this policy
-        // (the menu row, force release, or an idle/backstop sweep): keep it off until the chat goes
-        // idle. A vanished hold for an idle chat is simply the end of the turn — its next turn is
-        // free to acquire.
+        let known = Dictionary(
+            sessions.map { (FreeMilkHold.key(for: $0.id), $0) },
+            uniquingKeysWith: { first, _ in first },
+        )
         let live = pid > 0 && !disabled
         let wanted = live ? Set(working.keys) : []
+        // Clear suppression for chats that are no longer working (or are gone), so their next
+        // turn is free to acquire again.
         suppressed = suppressed.intersection(wanted)
 
         var actions: [Action] = []
-        // A chat going idle is the turn finishing; turning tracking off or FreeMilk going away is
-        // the user's doing (or the app's), not a completed turn.
-        let releaseCause: ReleaseCause = live ? .workComplete : .userAction
         for key in held.sorted() where !wanted.contains(key) {
-            actions.append(.release(key, releaseCause))
+            let cause: ReleaseCause =
+                if !live {
+                    // Turning tracking off or FreeMilk going away is the user's doing (or the
+                    // app's), not a completed turn.
+                    .userAction
+                } else if let session = known[key], session.isWorking, !session.isWorking(at: now) {
+                    // A working state file left unchanged for ten minutes is an abandoned turn, not
+                    // a completed one, so don't play the happy-path cue.
+                    .holdExpired
+                } else {
+                    // A chat going idle is the turn finishing.
+                    .workComplete
+                }
+            actions.append(.release(key, cause))
         }
         guard live else { return actions }
 

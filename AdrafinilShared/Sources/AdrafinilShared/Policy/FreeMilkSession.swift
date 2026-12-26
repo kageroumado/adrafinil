@@ -56,3 +56,50 @@ public struct FreeMilkSession: Sendable, Equatable {
         return !decoded.isEmpty
     }
 }
+
+/// Outcome of reading one chat's `resumable.json`.
+public enum FreeMilkSessionRead: Equatable, Sendable {
+    case session(FreeMilkSession)
+    /// The chat directory exists but its state file could not be read or parsed — often a
+    /// half-written write mid-turn, so the previously known session must be kept.
+    case unreadable
+    /// The chat directory itself is gone.
+    case missing
+}
+
+/// Applies batch reads to the monitor's session table without releasing a live hold because a
+/// `resumable.json` was caught mid-write.
+public enum FreeMilkSessionMerge {
+    /// Incremental reads: parsed sessions replace their cached entry, missing chat directories
+    /// drop it, and unreadable files leave the previous session in place.
+    public static func incremental(
+        _ reads: [String: FreeMilkSessionRead],
+        into sessions: inout [String: FreeMilkSession],
+    ) {
+        for (id, read) in reads {
+            switch read {
+            case let .session(session): sessions[id] = session
+            case .unreadable: break
+            case .missing: sessions.removeValue(forKey: id)
+            }
+        }
+    }
+
+    /// Full rescan: chats no longer on disk disappear, parsed sessions replace what was cached,
+    /// and a chat whose file could not be read keeps its previous session.
+    public static func full(
+        _ reads: [String: FreeMilkSessionRead],
+        into sessions: inout [String: FreeMilkSession],
+    ) {
+        var next: [String: FreeMilkSession] = [:]
+        for (id, read) in reads {
+            switch read {
+            case let .session(session): next[id] = session
+            case .unreadable:
+                if let previous = sessions[id] { next[id] = previous }
+            case .missing: break
+            }
+        }
+        sessions = next
+    }
+}

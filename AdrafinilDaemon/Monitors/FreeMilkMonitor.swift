@@ -10,18 +10,15 @@ private enum FreeMilkSessionRefresh: Sendable {
 }
 
 private struct FreeMilkSessionUpdate: Sendable {
-    let full: [String: FreeMilkSession]?
-    let changed: [String: FreeMilkSession]
-    let removed: [String]
+    let full: [String: FreeMilkSessionRead]?
+    let incremental: [String: FreeMilkSessionRead]?
 
     init(
-        full: [String: FreeMilkSession]? = nil,
-        changed: [String: FreeMilkSession] = [:],
-        removed: [String] = [],
+        full: [String: FreeMilkSessionRead]? = nil,
+        incremental: [String: FreeMilkSessionRead]? = nil,
     ) {
         self.full = full
-        self.changed = changed
-        self.removed = removed
+        self.incremental = incremental
     }
 }
 
@@ -33,38 +30,35 @@ private enum FreeMilkSessionLoader {
         switch request {
         case let .full(chatsRoot):
             let names = (try? FileManager.default.contentsOfDirectory(atPath: chatsRoot)) ?? []
-            var full: [String: FreeMilkSession] = [:]
+            var reads: [String: FreeMilkSessionRead] = [:]
             for name in names {
-                if let session = readSession(id: name, chatsRoot: chatsRoot) {
-                    full[name] = session
-                }
+                let read = readSession(id: name, chatsRoot: chatsRoot)
+                if read != .missing { reads[name] = read }
             }
-            return FreeMilkSessionUpdate(full: full)
+            return FreeMilkSessionUpdate(full: reads)
         case let .incremental(chatsRoot, ids):
-            var changed: [String: FreeMilkSession] = [:]
-            var removed: [String] = []
+            var reads: [String: FreeMilkSessionRead] = [:]
             for id in ids {
-                if let session = readSession(id: id, chatsRoot: chatsRoot) {
-                    changed[id] = session
-                } else {
-                    removed.append(id)
-                }
+                reads[id] = readSession(id: id, chatsRoot: chatsRoot)
             }
-            return FreeMilkSessionUpdate(changed: changed, removed: removed)
+            return FreeMilkSessionUpdate(incremental: reads)
         }
     }
 
-    private static func readSession(id: String, chatsRoot: String) -> FreeMilkSession? {
-        guard id != ".", id != ".." else { return nil }
+    private static func readSession(id: String, chatsRoot: String) -> FreeMilkSessionRead {
+        guard id != ".", id != ".." else { return .missing }
         let fm = FileManager.default
         let dir = "\(chatsRoot)/\(id)"
         var isDirectory: ObjCBool = false
-        guard fm.fileExists(atPath: dir, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+        guard fm.fileExists(atPath: dir, isDirectory: &isDirectory), isDirectory.boolValue else { return .missing }
         let file = URL(fileURLWithPath: "\(dir)/resumable.json")
-        guard let data = try? Data(contentsOf: file) else { return nil }
+        guard let data = try? Data(contentsOf: file) else { return .unreadable }
         let attributes = try? fm.attributesOfItem(atPath: file.path)
         let lastModifiedAt = attributes?[.modificationDate] as? Date
-        return FreeMilkSession.parse(data, id: id, lastModifiedAt: lastModifiedAt)
+        guard let session = FreeMilkSession.parse(data, id: id, lastModifiedAt: lastModifiedAt) else {
+            return .unreadable
+        }
+        return .session(session)
     }
 }
 
@@ -73,14 +67,16 @@ private enum FreeMilkSessionLoader {
 /// `~/Library/Application Support/FreeMilk/PCChats/<chat>/` while a turn runs. One file-level
 /// FSEvents stream on `PCChats` wakes the daemon only when FreeMilk writes, and only the chats
 /// whose paths changed are re-read — no per-chat file descriptors and no timer while the daemon is
-/// idle. Until FreeMilk is installed the stream watches the application install folders for
-/// `FreeMilk.app`; once it is installed but has not created its support folder yet, the stream
-/// watches `~/Library/Application Support` so tracking begins as soon as the folder appears.
+/// idle. Until FreeMilk is installed a directory-level stream watches the application install
+/// folders for `FreeMilk.app`; once it is installed but has not created its support folder yet, a
+/// directory-level stream watches `~/Library/Application Support` so tracking begins as soon as
+/// the folder appears.
 ///
 /// While any chat is working a `free-milk:<chat>` hold follows the FreeMilk process; once every
 /// chat is back at its prompt the hold releases. A light sweep runs only while a FreeMilk hold is
-/// held, re-reads working state files, and refreshes the activity stamp so the daemon's CPU-idle net
-/// cannot release it mid-turn. A state file unchanged for ten minutes is treated as an abandoned turn.
+/// held, re-reads only working state files whose modification date changed, and refreshes the
+/// activity stamp so the daemon's CPU-idle net cannot release it mid-turn. A state file unchanged
+/// for ten minutes is treated as an abandoned turn and released as `.holdExpired`.
 @MainActor
 final class FreeMilkMonitor {
     private let log = Logger(subsystem: AdrafinilConstants.daemonBundleID, category: "FreeMilkMonitor")
@@ -173,7 +169,7 @@ final class FreeMilkMonitor {
             timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
                 Task { @MainActor in
                     guard let self else { return }
-                    self.markWorkingChatsDirty()
+                    self.refreshChangedWorkingChats()
                     self.scheduleEvaluate()
                 }
             }
@@ -181,6 +177,18 @@ final class FreeMilkMonitor {
             timer.invalidate()
             self.timer = nil
         }
+    }
+
+    /// Sweep check for working chats: re-read only files whose modification date changed since
+    /// the last parse (a write missed during a stream rebuild). Unchanged files are not parsed
+    /// again — their cached age drives the stale release.
+    private func refreshChangedWorkingChats() {
+        let changed = FreeMilkWatchSweep.chatsNeedingReread(sessions: Array(sessions.values)) { id in
+            let file = "\(self.chatsRoot)/\(id)/resumable.json"
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: file) else { return nil }
+            return attributes[.modificationDate] as? Date
+        }
+        dirtyChats.formUnion(changed)
     }
 
     private func scheduleEvaluate() {
@@ -250,13 +258,10 @@ final class FreeMilkMonitor {
 
     private func apply(_ update: FreeMilkSessionUpdate) {
         if let full = update.full {
-            sessions = full
+            FreeMilkSessionMerge.full(full, into: &sessions)
         }
-        for (id, session) in update.changed {
-            sessions[id] = session
-        }
-        for id in update.removed {
-            sessions.removeValue(forKey: id)
+        if let incremental = update.incremental {
+            FreeMilkSessionMerge.incremental(incremental, into: &sessions)
         }
     }
 
@@ -302,7 +307,9 @@ final class FreeMilkMonitor {
         dirtyChats.removeAll()
         guard let desired else { return }
         let paths = desired.watchPaths
-        guard !paths.isEmpty, let identities = desiredIdentities, startStream(paths: paths) else {
+        guard !paths.isEmpty, let identities = desiredIdentities,
+              startStream(paths: paths, fileEvents: desired.usesFileEvents)
+        else {
             scheduleWatchRetry()
             return
         }
@@ -332,7 +339,7 @@ final class FreeMilkMonitor {
         }
     }
 
-    private func startStream(paths: [String]) -> Bool {
+    private func startStream(paths: [String], fileEvents: Bool) -> Bool {
         var context = FSEventStreamContext(
             version: 0,
             info: Unmanaged.passUnretained(self).toOpaque(),
@@ -340,12 +347,14 @@ final class FreeMilkMonitor {
             release: nil,
             copyDescription: nil,
         )
-        let flags = FSEventStreamCreateFlags(
-            kFSEventStreamCreateFlagFileEvents
-                | kFSEventStreamCreateFlagUseCFTypes
+        var flags = FSEventStreamCreateFlags(
+            kFSEventStreamCreateFlagUseCFTypes
                 | kFSEventStreamCreateFlagWatchRoot
                 | kFSEventStreamCreateFlagNoDefer,
         )
+        if fileEvents {
+            flags |= FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents)
+        }
         let callback: FSEventStreamCallback = { _, info, count, eventPaths, eventFlags, _ in
             guard let info, count > 0 else { return }
             let paths = unsafeBitCast(eventPaths, to: NSArray.self) as? [String] ?? []

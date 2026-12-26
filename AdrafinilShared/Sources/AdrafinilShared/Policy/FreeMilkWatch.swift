@@ -18,6 +18,16 @@ public enum FreeMilkWatchTarget: Equatable, Sendable {
         case let .appInstall(roots): roots
         }
     }
+
+    /// Only the `PCChats` stream needs file-level events to route each write to its chat. The
+    /// waiting targets only notice a path appearing, so they use a directory-level stream to avoid
+    /// recursive change floods on `/Applications` and Application Support.
+    public var usesFileEvents: Bool {
+        switch self {
+        case .chats: true
+        case .support, .applicationSupport, .appInstall: false
+        }
+    }
 }
 
 /// Routes one FSEvents batch into the monitor's dirty-chat set and rescan/rebuild flags. Pure, so
@@ -103,5 +113,20 @@ public enum FreeMilkWatchRouter {
 
     private static func normalized(_ path: String) -> String {
         path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+}
+
+/// Decides which working chats the sweep must re-read: only those whose `resumable.json`
+/// modification date differs from the cached session (a write that may have slipped past
+/// FSEvents). Unchanged files are not parsed again — their cached age drives the stale release.
+public enum FreeMilkWatchSweep {
+    public static func chatsNeedingReread(
+        sessions: [FreeMilkSession],
+        modificationDate: (String) -> Date?,
+    ) -> Set<String> {
+        Set(sessions.filter { session in
+            guard session.isWorking else { return false }
+            return modificationDate(session.id) != session.lastModifiedAt
+        }.map(\.id))
     }
 }
