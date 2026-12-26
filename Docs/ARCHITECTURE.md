@@ -150,11 +150,11 @@ device-verified yet, so it stays session-scoped with the CPU-idle sweep as its i
 `.devin-plugin/`: its manifest declares `hooks.json` and `mcp.json` paths as `exclusive` (so they
 never collide with root `hooks.json` / `.mcp.json` conventions), and the hooks mirror
 `DevinIntegration` (`UserPromptSubmit` → acquire, `Stop` + `SessionEnd` → release, `mcp --tool
-devin`). A fail-open POSIX wrapper (`adrafinil-hook.sh`) resolves the CLI via `ADRAFINIL_CLI`,
-`adrafinil` on `PATH`, then the app bundle and standard install paths, exiting 0 quietly when the
-CLI is missing. Install with `devin plugins install kageroumado/adrafinil` (or `--local .` from a
-checkout); it is an alternative to the built-in Devin integration, not an addition — use one or
-the other.
+devin`). A POSIX wrapper (`adrafinil-hook.sh`) resolves the CLI via `ADRAFINIL_CLI`, then the app
+bundle, the standard install paths, and finally an absolute `adrafinil` on `PATH`, exiting 0
+quietly when no CLI is found; a found CLI's exit status passes through. Install with `devin
+plugins install kageroumado/adrafinil` (or `--local .` from a checkout); it is an alternative to
+the built-in Devin integration, not an addition — use one or the other.
 
 ### 3.3 Tier-2 agents (partial / non-trivial integration)
 

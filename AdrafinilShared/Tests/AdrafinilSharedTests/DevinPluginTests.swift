@@ -41,16 +41,24 @@ struct DevinPluginTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
 
+    private func writeTagStub(_ tag: String, to url: URL, capture: URL) throws {
+        try writeExecutable("#!/bin/sh\necho \(tag) >> \"\(capture.path)\"\n", to: url)
+    }
+
     private func runProcess(
         _ executablePath: String,
         arguments: [String],
         environment: [String: String],
+        workingDirectory: URL? = nil,
         stdin: String = "",
     ) throws -> (status: Int32, stdout: String, stderr: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
         process.environment = environment
+        if let workingDirectory {
+            process.currentDirectoryURL = workingDirectory
+        }
         let stdout = Pipe()
         let stderr = Pipe()
         let input = Pipe()
@@ -218,6 +226,7 @@ struct DevinPluginTests {
     func `wrapper finds adrafinil on PATH`() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
         let bin = dir.appendingPathComponent("bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let stub = bin.appendingPathComponent("adrafinil")
@@ -236,12 +245,13 @@ struct DevinPluginTests {
 
         var env = ProcessInfo.processInfo.environment
         env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["HOME"] = dir.path
         env["PATH"] = "\(bin.path):/usr/bin:/bin"
         env["CAPTURE"] = capture.path
 
         let result = try runProcess(
             "/bin/sh",
-            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            arguments: [wrapper, "acquire", "--tool", "devin"],
             environment: env,
         )
 
@@ -254,29 +264,23 @@ struct DevinPluginTests {
     func `wrapper prefers ADRAFINIL_CLI over PATH`() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
         let bin = dir.appendingPathComponent("bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        let pathStub = bin.appendingPathComponent("adrafinil")
         let pathCapture = dir.appendingPathComponent("path-capture.txt")
-        try writeExecutable(
-            "#!/bin/sh\necho path >> \"$CAPTURE\"\n",
-            to: pathStub,
-        )
+        try writeTagStub("path", to: bin.appendingPathComponent("adrafinil"), capture: pathCapture)
         let override = dir.appendingPathComponent("override.sh")
         let overrideCapture = dir.appendingPathComponent("override-capture.txt")
-        try writeExecutable(
-            "#!/bin/sh\necho override >> \"$CAPTURE\"\n",
-            to: override,
-        )
+        try writeTagStub("override", to: override, capture: overrideCapture)
 
-        var overrideEnv = ProcessInfo.processInfo.environment
-        overrideEnv["ADRAFINIL_CLI"] = override.path
-        overrideEnv["CAPTURE"] = overrideCapture.path
-        overrideEnv["PATH"] = "\(bin.path):/usr/bin:/bin"
+        var env = ProcessInfo.processInfo.environment
+        env["ADRAFINIL_CLI"] = override.path
+        env["HOME"] = dir.path
+        env["PATH"] = "\(bin.path):/usr/bin:/bin"
         let overrideResult = try runProcess(
             "/bin/sh",
-            arguments: [wrapperPath, "acquire", "--tool", "devin"],
-            environment: overrideEnv,
+            arguments: [wrapper, "acquire", "--tool", "devin"],
+            environment: env,
         )
         #expect(overrideResult.status == 0)
         #expect(try String(contentsOf: overrideCapture, encoding: .utf8) == "override\n")
@@ -284,25 +288,103 @@ struct DevinPluginTests {
     }
 
     @Test
+    func `wrapper prefers the app bundle over install paths and PATH`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
+        let bundleCLI = dir.appendingPathComponent("Applications/Adrafinil.app/Contents/Helpers/adrafinil")
+        try FileManager.default.createDirectory(
+            at: bundleCLI.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+        )
+        let bundleCapture = dir.appendingPathComponent("bundle-capture.txt")
+        try writeTagStub("bundle", to: bundleCLI, capture: bundleCapture)
+
+        let localCLI = dir.appendingPathComponent(".local/bin/adrafinil")
+        try FileManager.default.createDirectory(
+            at: localCLI.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+        )
+        let localCapture = dir.appendingPathComponent("local-capture.txt")
+        try writeTagStub("local", to: localCLI, capture: localCapture)
+
+        let bin = dir.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let pathCapture = dir.appendingPathComponent("path-capture.txt")
+        try writeTagStub("path", to: bin.appendingPathComponent("adrafinil"), capture: pathCapture)
+
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["HOME"] = dir.path
+        env["PATH"] = "\(bin.path):/usr/bin:/bin"
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapper, "acquire", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 0)
+        #expect(try String(contentsOf: bundleCapture, encoding: .utf8) == "bundle\n")
+        #expect(!FileManager.default.fileExists(atPath: localCapture.path))
+        #expect(!FileManager.default.fileExists(atPath: pathCapture.path))
+    }
+
+    @Test
+    func `wrapper prefers the standard install path over PATH`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
+        let localCLI = dir.appendingPathComponent(".local/bin/adrafinil")
+        try FileManager.default.createDirectory(
+            at: localCLI.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+        )
+        let localCapture = dir.appendingPathComponent("local-capture.txt")
+        try writeTagStub("local", to: localCLI, capture: localCapture)
+
+        let bin = dir.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let pathCapture = dir.appendingPathComponent("path-capture.txt")
+        try writeTagStub("path", to: bin.appendingPathComponent("adrafinil"), capture: pathCapture)
+
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["HOME"] = dir.path
+        env["PATH"] = "\(bin.path):/usr/bin:/bin"
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapper, "acquire", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 0)
+        #expect(try String(contentsOf: localCapture, encoding: .utf8) == "local\n")
+        #expect(!FileManager.default.fileExists(atPath: pathCapture.path))
+    }
+
+    @Test
     func `wrapper falls through when ADRAFINIL_CLI points to a directory`() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
         let bin = dir.appendingPathComponent("bin")
         let invalidCLI = dir.appendingPathComponent("not-a-cli")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: invalidCLI, withIntermediateDirectories: true)
         let pathStub = bin.appendingPathComponent("adrafinil")
         let capture = dir.appendingPathComponent("capture.txt")
-        try writeExecutable("#!/bin/sh\necho ran >> \"$CAPTURE\"\n", to: pathStub)
+        try writeTagStub("ran", to: pathStub, capture: capture)
 
         var env = ProcessInfo.processInfo.environment
         env["ADRAFINIL_CLI"] = invalidCLI.path
+        env["HOME"] = dir.path
         env["PATH"] = "\(bin.path):/usr/bin:/bin"
-        env["CAPTURE"] = capture.path
 
         let result = try runProcess(
             "/bin/sh",
-            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            arguments: [wrapper, "acquire", "--tool", "devin"],
             environment: env,
         )
 
@@ -316,6 +398,7 @@ struct DevinPluginTests {
     func `wrapper falls through when a PATH entry named adrafinil is a directory`() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
         // Directories carry +x, so a folder named `adrafinil` earlier on PATH can pass
         // command -v's search; the wrapper must keep looking for an executable file.
         let shadowed = dir.appendingPathComponent("shadowed")
@@ -328,16 +411,16 @@ struct DevinPluginTests {
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let pathStub = bin.appendingPathComponent("adrafinil")
         let capture = dir.appendingPathComponent("capture.txt")
-        try writeExecutable("#!/bin/sh\necho ran >> \"$CAPTURE\"\n", to: pathStub)
+        try writeTagStub("ran", to: pathStub, capture: capture)
 
         var env = ProcessInfo.processInfo.environment
         env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["HOME"] = dir.path
         env["PATH"] = "\(shadowed.path):\(bin.path):/usr/bin:/bin"
-        env["CAPTURE"] = capture.path
 
         let result = try runProcess(
             "/bin/sh",
-            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            arguments: [wrapper, "acquire", "--tool", "devin"],
             environment: env,
         )
 
@@ -351,20 +434,28 @@ struct DevinPluginTests {
     func `wrapper falls through when ADRAFINIL_CLI is not executable`() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
         let bin = dir.appendingPathComponent("bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let pathStub = bin.appendingPathComponent("adrafinil")
         let capture = dir.appendingPathComponent("capture.txt")
-        try writeExecutable("#!/bin/sh\necho ran >> \"$CAPTURE\"\n", to: pathStub)
+        try writeTagStub("ran", to: pathStub, capture: capture)
+        let notExecutable = dir.appendingPathComponent("not-executable")
+        try "#!/bin/sh\necho override >> \"\(capture.path)\"\n"
+            .write(to: notExecutable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o644],
+            ofItemAtPath: notExecutable.path,
+        )
 
         var env = ProcessInfo.processInfo.environment
-        env["ADRAFINIL_CLI"] = dir.appendingPathComponent("missing").path
+        env["ADRAFINIL_CLI"] = notExecutable.path
+        env["HOME"] = dir.path
         env["PATH"] = "\(bin.path):/usr/bin:/bin"
-        env["CAPTURE"] = capture.path
 
         let result = try runProcess(
             "/bin/sh",
-            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            arguments: [wrapper, "acquire", "--tool", "devin"],
             environment: env,
             stdin: #"{"session_id":"s1"}"#,
         )
@@ -373,6 +464,57 @@ struct DevinPluginTests {
         #expect(result.stdout.isEmpty)
         #expect(result.stderr.isEmpty)
         #expect(try String(contentsOf: capture, encoding: .utf8) == "ran\n")
+    }
+
+    @Test
+    func `wrapper ignores a relative PATH entry`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let wrapper = try isolatedWrapper(in: dir)
+        let relativeBin = dir.appendingPathComponent("node_modules/.bin")
+        try FileManager.default.createDirectory(at: relativeBin, withIntermediateDirectories: true)
+        let capture = dir.appendingPathComponent("capture.txt")
+        try writeTagStub("relative", to: relativeBin.appendingPathComponent("adrafinil"), capture: capture)
+
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "ADRAFINIL_CLI")
+        env["HOME"] = dir.path
+        // zsh's command -v returns the relative hit as-is; /bin/sh canonicalizes it, so this
+        // runs the POSIX wrapper under zsh to prove the wrapper itself drops relative entries.
+        env["PATH"] = "node_modules/.bin:/usr/bin:/bin"
+
+        let result = try runProcess(
+            "/bin/zsh",
+            arguments: [wrapper, "acquire", "--tool", "devin"],
+            environment: env,
+            workingDirectory: dir,
+        )
+
+        #expect(result.status == 0)
+        #expect(result.stdout.isEmpty)
+        #expect(result.stderr.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: capture.path))
+    }
+
+    @Test
+    func `wrapper passes through a found CLI exit status`() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stub = dir.appendingPathComponent("failing.sh")
+        try writeExecutable("#!/bin/sh\nexit 7\n", to: stub)
+
+        var env = ProcessInfo.processInfo.environment
+        env["ADRAFINIL_CLI"] = stub.path
+
+        let result = try runProcess(
+            "/bin/sh",
+            arguments: [wrapperPath, "acquire", "--tool", "devin"],
+            environment: env,
+        )
+
+        #expect(result.status == 7)
+        #expect(result.stdout.isEmpty)
+        #expect(result.stderr.isEmpty)
     }
 
     /// A copy of the wrapper with the machine-wide bundle and install paths pointed at nonexistent

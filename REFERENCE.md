@@ -72,9 +72,10 @@ devin plugins install --local .               # or from a checkout, this machine
 ```
 
 It registers `UserPromptSubmit` → acquire and `Stop` / `SessionEnd` → release, plus the
-`adrafinil` MCP server. The plugin's shell wrapper resolves the CLI from `ADRAFINIL_CLI`, then
-`adrafinil` on `PATH`, then the app bundle and standard install paths, and exits 0 quietly when
-Adrafinil isn't installed so Devin's hooks fail open. Use **either** the plugin or
+`adrafinil` MCP server. The plugin's shell wrapper resolves the CLI from `ADRAFINIL_CLI`, then the
+app bundle, then the standard install paths, and finally `adrafinil` on `PATH` (absolute entries
+only), and exits 0 quietly when no CLI is found so Devin's hooks fail open; once a CLI is found, its
+exit status passes through. Use **either** the plugin or
 `adrafinil install-hooks --tool devin --mcp` — both register the same hook events and `adrafinil`
 MCP server, so installing both just adds duplicate entries.
 
