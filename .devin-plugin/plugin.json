@@ -1,0 +1,18 @@
+{
+  "name": "adrafinil",
+  "version": "1.0.0",
+  "description": "Keep your Mac awake while Devin works, then let it sleep when the turn ends.",
+  "homepage": "https://kagerou.glass/adrafinil/",
+  "repository": "https://github.com/kageroumado/adrafinil",
+  "license": "MIT",
+  "keywords": ["adrafinil", "sleep", "macos", "devin"],
+  "platforms": ["local"],
+  "hooks": {
+    "paths": [".devin-plugin/hooks.json"],
+    "exclusive": true
+  },
+  "mcpServers": {
+    "paths": [".devin-plugin/mcp.json"],
+    "exclusive": true
+  }
+}

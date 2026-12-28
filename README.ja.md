@@ -35,4 +35,5 @@ Adrafinil は、コーディングエージェントの作業中はふたを閉�
 
 - macOS 26.4 以降。特権ヘルパーの登録に管理者の承認が必要です。[macOS 15 向けバックポート](https://github.com/valentine/adrafinil)。
 - Homebrew: `brew install --cask adrafinil`。エージェントのフックは「設定」からインストールします。
+- Devin プラグイン: `devin plugins install kageroumado/adrafinil` で、`~/.config/devin/config.json` を直接編集せずにフックと MCP を追加できます。
 - [CLI、独自フック、インストール時の注意点](REFERENCE.md)（英語）。

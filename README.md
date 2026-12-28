@@ -35,4 +35,5 @@ Nothing is sent unless you say so. The menu asks once; Settings › General hold
 
 - macOS 26.4+; administrator approval for the privileged helper. [macOS 15 backport](https://github.com/valentine/adrafinil).
 - Homebrew: `brew install --cask adrafinil`; install agent hooks in Settings.
+- Devin plugin: `devin plugins install kageroumado/adrafinil` wires hooks and MCP through Devin's plugin system instead of `~/.config/devin/config.json`.
 - [CLI, custom hooks, and installation quirks](REFERENCE.md).

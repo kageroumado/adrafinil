@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "adrafinil": {
+      "type": "stdio",
+      "command": "/bin/sh",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/.devin-plugin/adrafinil-hook.sh",
+        "mcp",
+        "--tool",
+        "devin"
+      ]
+    }
+  }
+}
