@@ -17,7 +17,7 @@ Adrafinil keeps a Mac awake through a closed lid while a coding agent works, the
 <details>
 <summary>Full feature list</summary>
 
-- Hooks for Claude Code, Codex, Cursor, Gemini CLI, Devin, Antigravity, Aider, Hermes, OpenCode, Cline, Pi, and Mistral Vibe.
+- Hooks for Claude Code, Codex, Cursor, Gemini CLI, Devin, Antigravity, Aider, Hermes, OpenCode, Cline, Pi, and Mistral Vibe; watched state-file tracking for FreeMilk.
 - Per-session acquire/release, timed holds, and manual **Let it sleep** control.
 - Closed-lid sleep control through a privileged helper.
 - CLI and MCP access; custom integrations through hooks or command wrappers.

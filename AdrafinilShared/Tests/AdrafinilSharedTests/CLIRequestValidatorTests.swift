@@ -32,6 +32,7 @@ struct CLIRequestValidatorTests {
     func `reserved key namespaces are rejected`() {
         #expect(CLIRequestValidator.acquireRejection(key: "hold:deadbeef", tool: "evil") != nil)
         #expect(CLIRequestValidator.acquireRejection(key: "sniffed:claude:123", tool: "evil") != nil)
+        #expect(CLIRequestValidator.acquireRejection(key: "free-milk:chat", tool: "evil") != nil)
         // A reserved word elsewhere in the key is fine — only the prefix is the namespace.
         #expect(CLIRequestValidator.acquireRejection(key: "claude-code:hold:x", tool: "claude-code") == nil)
     }

@@ -53,9 +53,18 @@ struct LiveAgentHooksProvider: AgentHooksProviding {
         if AdrafinilSettings.load().keepAwakeForBackgroundBash, installer.supportsBackgroundHold(for: kind) {
             try? installer.installBackgroundHold(for: kind)
         }
+        notifyFreeMilkToggle(kind)
     }
     func uninstall(for kind: AgentKind) throws {
         try installer.uninstall(for: kind)
+        notifyFreeMilkToggle(kind)
+    }
+
+    /// FreeMilk has no hook config: its toggle works through a disabled marker the daemon watches
+    /// only when it re-evaluates. Ask the daemon to reload so the change takes effect immediately.
+    private func notifyFreeMilkToggle(_ kind: AgentKind) {
+        guard kind == .freeMilk else { return }
+        Task { try? await DaemonClient.shared.reloadSettings() }
     }
 
     func codexTrustStatus() -> CodexHookTrust.Status {

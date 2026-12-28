@@ -5,7 +5,7 @@ import Foundation
 /// edge to pick the pre-sleep cue.
 public enum ReleaseCause: String, Sendable, Equatable {
     /// The happy path: the agent's end hook released, its process exited, or the CPU-idle sweep
-    /// decided it was done.
+    /// decided it was done. (FreeMilk has no end hook: quitting its app is a `.userAction`.)
     case workComplete
     /// A hold's TTL ran out (or the max-age backstop fired) — the work may *not* be finished.
     case holdExpired

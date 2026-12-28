@@ -173,6 +173,7 @@ enum AgentIntegrations {
         case .openCode: OpenCodeIntegration()
         case .pi: PiIntegration()
         case .vibe: VibeIntegration()
+        case .freeMilk: FreeMilkIntegration()
         }
     }
 }
